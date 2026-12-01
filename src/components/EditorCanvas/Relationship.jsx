@@ -2,13 +2,12 @@ import {
   memo,
   useCallback,
   useContext,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { Cardinality, ObjectType, Tab } from "../../data/constants";
+import { ObjectType, Tab } from "../../data/constants";
 import { calcPath, calcCompositePath } from "../../utils/calcPath";
 import { useSettings, useLayout, useSelect, useDiagram } from "../../hooks";
 import { SelectActionsContext } from "../../context/SelectContext";
@@ -20,8 +19,6 @@ import {
   getRelationshipFields,
   getTableWidth,
 } from "../../utils/utils";
-
-const cardinalityOffset = 28;
 
 export default memo(function Relationship({
   data,
@@ -102,7 +99,6 @@ const RelationshipPath = memo(function RelationshipPath({
   onEdit,
 }) {
   const { settings } = useSettings();
-  const { t } = useTranslation();
 
   const pathValues = useMemo(() => {
     if (!startTable || !endTable || startTable.hidden || endTable.hidden)
@@ -169,56 +165,50 @@ const RelationshipPath = memo(function RelationshipPath({
 
   const pathRef = useRef();
   const [hovered, setHovered] = useState(false);
-  const [anchors, setAnchors] = useState(null);
+  const [arrow, setArrow] = useState(null);
 
   useLayoutEffect(() => {
     if (!d || !pathRef.current) {
-      setAnchors(null);
+      setArrow(null);
       return;
     }
 
-    let startPoint, endPoint;
+    // The path is drawn from the referencing table (the one holding the
+    // foreign key) to the referenced table, so the arrowhead sits at the
+    // path's end and points at the table being referenced.
     if (composite) {
-      startPoint = composite.startCardinality;
-      endPoint = composite.endCardinality;
-    } else {
-      const path = pathRef.current;
-      const pathLength = path.getTotalLength();
-      startPoint = path.getPointAtLength(cardinalityOffset);
-      endPoint = path.getPointAtLength(pathLength - cardinalityOffset);
+      // A composite path ends on the shared trunk, not on the table, so the
+      // arrow is placed on the referenced table's facing edge instead.
+      const startCenter =
+        pathValues.startTable.x + pathValues.startTable.width / 2;
+      const endCenter = pathValues.endTable.x + pathValues.endTable.width / 2;
+      const startIsLeft = startCenter <= endCenter;
+      setArrow({
+        x: startIsLeft
+          ? pathValues.endTable.x
+          : pathValues.endTable.x + pathValues.endTable.width,
+        y: composite.endCardinality.y,
+        angle: startIsLeft ? 0 : Math.PI,
+      });
+      return;
     }
 
-    setAnchors({
-      start: { x: startPoint.x, y: startPoint.y },
-      end: { x: endPoint.x, y: endPoint.y },
+    const path = pathRef.current;
+    const pathLength = path.getTotalLength();
+    const tip = path.getPointAtLength(pathLength);
+    const behind = path.getPointAtLength(Math.max(0, pathLength - 4));
+
+    setArrow({
+      x: tip.x,
+      y: tip.y,
+      angle: Math.atan2(tip.y - behind.y, tip.x - behind.x),
     });
-  }, [d, composite]);
-
-  let cardinalityStart = "1";
-  let cardinalityEnd = "1";
-
-  switch (data.cardinality) {
-    // the translated values are to ensure backwards compatibility
-    case t(Cardinality.MANY_TO_ONE):
-    case Cardinality.MANY_TO_ONE:
-      cardinalityStart = data.manyLabel || "n";
-      cardinalityEnd = "1";
-      break;
-    case t(Cardinality.ONE_TO_MANY):
-    case Cardinality.ONE_TO_MANY:
-      cardinalityStart = "1";
-      cardinalityEnd = data.manyLabel || "n";
-      break;
-    case t(Cardinality.ONE_TO_ONE):
-    case Cardinality.ONE_TO_ONE:
-      cardinalityStart = "1";
-      cardinalityEnd = "1";
-      break;
-    default:
-      break;
-  }
+  }, [d, composite, pathValues]);
 
   if (!d) return null;
+
+  const arrowColor =
+    data.color ?? (settings.mode === "dark" ? "lightgrey" : "#333");
 
   return (
     <g
@@ -243,60 +233,22 @@ const RelationshipPath = memo(function RelationshipPath({
         fill="none"
         cursor="pointer"
       />
-      {anchors && settings.showCardinality && (
-        <>
-          <CardinalityLabel
-            x={anchors.start.x}
-            y={anchors.start.y}
-            text={cardinalityStart}
-            color={data.color}
-          />
-          <CardinalityLabel
-            x={anchors.end.x}
-            y={anchors.end.y}
-            text={cardinalityEnd}
-            color={data.color}
-          />
-        </>
-      )}
+      {arrow && <DirectionArrow {...arrow} color={arrowColor} />}
     </g>
   );
 });
 
-function CardinalityLabel({ x, y, text, color, r = 12, padding = 14 }) {
-  const [textWidth, setTextWidth] = useState(0);
-  const textRef = useRef(null);
-
-  useEffect(() => {
-    if (textRef.current) {
-      const bbox = textRef.current.getBBox();
-      setTextWidth(bbox.width);
-    }
-  }, [text]);
+function DirectionArrow({ x, y, angle, color, size = 9 }) {
+  const backX = x - size * Math.cos(angle);
+  const backY = y - size * Math.sin(angle);
+  const perpX = -Math.sin(angle) * size * 0.45;
+  const perpY = Math.cos(angle) * size * 0.45;
 
   return (
-    <g>
-      <rect
-        x={x - textWidth / 2 - padding / 2}
-        y={y - r}
-        rx={r}
-        ry={r}
-        width={textWidth + padding}
-        height={r * 2}
-        fill={color ?? "grey"}
-        className="group-hover:fill-sky-600"
-      />
-      <text
-        ref={textRef}
-        x={x}
-        y={y}
-        fill="white"
-        strokeWidth="0.5"
-        textAnchor="middle"
-        alignmentBaseline="middle"
-      >
-        {text}
-      </text>
-    </g>
+    <polygon
+      points={`${x},${y} ${backX + perpX},${backY + perpY} ${backX - perpX},${backY - perpY}`}
+      fill={color}
+      className="group-hover:fill-sky-600 pointer-events-none"
+    />
   );
 }

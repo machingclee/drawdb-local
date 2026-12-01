@@ -1985,18 +1985,6 @@ export default function ControlPanel({
         ),
         function: snapToGrid,
       },
-      show_cardinality: {
-        state: settings.showCardinality ? (
-          <i className="bi bi-toggle-on" />
-        ) : (
-          <i className="bi bi-toggle-off" />
-        ),
-        function: () =>
-          setSettings((prev) => ({
-            ...prev,
-            showCardinality: !prev.showCardinality,
-          })),
-      },
       show_debug_coordinates: {
         state: settings.showDebugCoordinates ? (
           <i className="bi bi-toggle-on" />

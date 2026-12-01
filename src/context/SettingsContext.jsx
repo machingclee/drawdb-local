@@ -8,7 +8,6 @@ const defaultSettings = {
   showDataTypes: true,
   mode: "light",
   autosave: true,
-  showCardinality: true,
   showDebugCoordinates: false,
   showComments: false,
 };
