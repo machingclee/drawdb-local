@@ -1,0 +1,10 @@
+DrawDB Local
+============
+
+This distribution is a modified version of drawDB
+(https://github.com/drawdb-io/drawdb), licensed under the GNU Affero General
+Public License v3.0.
+
+Modifications were made in 2026 to wrap the drawDB frontend in Tauri and add
+local JSON workspace persistence. The original copyright and license notices
+are retained in LICENSE and the upstream source files.

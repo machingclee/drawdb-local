@@ -1,0 +1,20 @@
+[package]
+name = "drawdb-local"
+version = "0.1.0"
+description = "drawDB desktop app with local JSON workspaces"
+authors = ["drawDB contributors", "drawDB Local contributors"]
+edition = "2021"
+
+[lib]
+name = "drawdb_local_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "=2.6.3", features = [] }
+
+[dependencies]
+tauri = { version = "=2.11.5", features = [] }
+tauri-plugin-dialog = "=2.7.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+chrono = { version = "0.4", features = ["clock"] }
