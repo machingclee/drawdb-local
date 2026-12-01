@@ -1,6 +1,5 @@
 import { useEffect, useState, useRef } from "react";
 import {
-  Cardinality,
   tableColorStripHeight,
   tableFieldHeight,
   tableHeaderHeight,
@@ -78,30 +77,7 @@ function Table({ table, grab }) {
 
 function Relationship({ relationship, tables }) {
   const pathRef = useRef();
-  let start = { x: 0, y: 0 };
-  let end = { x: 0, y: 0 };
-
-  let cardinalityStart = "1";
-  let cardinalityEnd = "1";
-
-  switch (relationship.cardinality) {
-    case Cardinality.MANY_TO_ONE:
-      cardinalityStart = "n";
-      cardinalityEnd = "1";
-      break;
-    case Cardinality.ONE_TO_MANY:
-      cardinalityStart = "1";
-      cardinalityEnd = "n";
-      break;
-    case Cardinality.ONE_TO_ONE:
-      cardinalityStart = "1";
-      cardinalityEnd = "1";
-      break;
-    default:
-      break;
-  }
-
-  const length = 32;
+  let arrow = null;
 
   const [refAquired, setRefAquired] = useState(false);
   useEffect(() => {
@@ -109,11 +85,18 @@ function Relationship({ relationship, tables }) {
   }, []);
 
   if (refAquired) {
+    // The path runs from the referencing table to the referenced one, so the
+    // arrowhead marks the referenced end. Keep the thumbnail text-free.
     const pathLength = pathRef.current.getTotalLength();
-    const point1 = pathRef.current.getPointAtLength(length);
-    start = { x: point1.x, y: point1.y };
-    const point2 = pathRef.current.getPointAtLength(pathLength - length);
-    end = { x: point2.x, y: point2.y };
+    const tip = pathRef.current.getPointAtLength(pathLength);
+    const behind = pathRef.current.getPointAtLength(
+      Math.max(0, pathLength - 4),
+    );
+    arrow = {
+      x: tip.x,
+      y: tip.y,
+      angle: Math.atan2(tip.y - behind.y, tip.x - behind.x),
+    };
   }
 
   return (
@@ -136,31 +119,19 @@ function Relationship({ relationship, tables }) {
         fill="none"
         strokeWidth={2}
       />
-      {pathRef.current && (
-        <>
-          <circle cx={start.x} cy={start.y} r="12" fill="grey" />
-          <text
-            x={start.x}
-            y={start.y}
-            fill="white"
-            strokeWidth="0.5"
-            textAnchor="middle"
-            alignmentBaseline="middle"
-          >
-            {cardinalityStart}
-          </text>
-          <circle cx={end.x} cy={end.y} r="12" fill="grey" />
-          <text
-            x={end.x}
-            y={end.y}
-            fill="white"
-            strokeWidth="0.5"
-            textAnchor="middle"
-            alignmentBaseline="middle"
-          >
-            {cardinalityEnd}
-          </text>
-        </>
+      {arrow && (
+        <polygon
+          points={[
+            `${arrow.x},${arrow.y}`,
+            `${arrow.x - 9 * Math.cos(arrow.angle) + 4 * Math.sin(arrow.angle)},${
+              arrow.y - 9 * Math.sin(arrow.angle) - 4 * Math.cos(arrow.angle)
+            }`,
+            `${arrow.x - 9 * Math.cos(arrow.angle) - 4 * Math.sin(arrow.angle)},${
+              arrow.y - 9 * Math.sin(arrow.angle) + 4 * Math.cos(arrow.angle)
+            }`,
+          ].join(" ")}
+          fill="gray"
+        />
       )}
     </g>
   );
