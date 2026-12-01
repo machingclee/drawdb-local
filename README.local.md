@@ -25,11 +25,16 @@ bun run build:mac
 # Optional macOS .dmg
 bun run build:mac:dmg
 
-# Windows NSIS installer; run this command on Windows
+# Windows: a standalone .exe, no installer; run this command on Windows
 bun run build:win
+# -> src-tauri/target/release/drawdb-local.exe
 ```
 
-Tauri builds on the target operating system. Building the Windows installer from macOS is not supported by this setup. The macOS `.app` is about **13.3 MiB**, compared with roughly 85 MiB for a Bun single-file executable, because Tauri uses the system WebView instead of embedding a browser/runtime.
+`build:win` passes `--no-bundle`, so Tauri compiles the binary and skips installer packaging entirely — you get a single portable `.exe`, not an NSIS setup wizard. Copy it next to a `DrawDB/` folder and it runs from there; the workspace is created beside the executable on first launch.
+
+The `.exe` uses the system WebView2 runtime rather than embedding a browser. Windows 11 and up-to-date Windows 10 ship it already; on a machine without it the app will not start, and you would need the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) installed.
+
+Tauri builds on the target operating system. Building the Windows `.exe` from macOS is not supported by this setup, so the command has to run on Windows. The macOS `.app` is about **13.3 MiB**, compared with roughly 85 MiB for a Bun single-file executable, because Tauri uses the system WebView instead of embedding a browser/runtime.
 
 The GitHub Actions workflow inherited from drawDB is not adjusted for Tauri; use a matrix runner if you want automated Mac/Windows artifacts.
 

@@ -14,7 +14,7 @@
     "build:web": "vite build",
     "build:mac": "tauri build --bundles app",
     "build:mac:dmg": "tauri build --bundles dmg",
-    "build:win": "tauri build --bundles nsis",
+    "build:win": "tauri build --no-bundle",
     "check": "bun run build:web && cargo check --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {
