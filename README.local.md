@@ -121,6 +121,7 @@ The workspace path is remembered per executable in the app config directory. Del
 - Vendored Bootstrap Icons and Font Awesome locally so the desktop app works offline.
 - Changed the root route to the editor and removed the landing page/analytics from the startup path.
 - Forced the drawDB editor and first-run screen into light mode; removed the dark-theme toggle and menu options.
+- Relationship edges no longer draw the foreign-key constraint name; only the cardinality labels are shown, and the "show relationship labels" view toggle was removed. The FK name itself is still editable from the Relationships tab and still exported to SQL.
 - Added `build:mac`, `build:mac:dmg`, and `build:win` scripts.
 - Pinned Tauri/Rust crate versions to Rust 1.91-compatible releases.
 

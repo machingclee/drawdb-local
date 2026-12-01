@@ -9,7 +9,6 @@ const defaultSettings = {
   mode: "light",
   autosave: true,
   showCardinality: true,
-  showRelationshipLabels: true,
   showDebugCoordinates: false,
   showComments: false,
 };

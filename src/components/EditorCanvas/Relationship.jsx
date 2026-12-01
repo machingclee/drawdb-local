@@ -21,7 +21,6 @@ import {
   getTableWidth,
 } from "../../utils/utils";
 
-const labelFontSize = 16;
 const cardinalityOffset = 28;
 
 export default memo(function Relationship({
@@ -169,7 +168,6 @@ const RelationshipPath = memo(function RelationshipPath({
   }, [pathValues, composite, settings.showComments]);
 
   const pathRef = useRef();
-  const labelRef = useRef();
   const [hovered, setHovered] = useState(false);
   const [anchors, setAnchors] = useState(null);
 
@@ -179,32 +177,22 @@ const RelationshipPath = memo(function RelationshipPath({
       return;
     }
 
-    const labelBox = labelRef.current?.getBBox();
-    const labelWidth = labelBox?.width ?? 0;
-    const labelHeight = labelBox?.height ?? 0;
-
-    let labelPoint, startPoint, endPoint;
+    let startPoint, endPoint;
     if (composite) {
-      labelPoint = composite.labelPoint;
       startPoint = composite.startCardinality;
       endPoint = composite.endCardinality;
     } else {
       const path = pathRef.current;
       const pathLength = path.getTotalLength();
-      labelPoint = path.getPointAtLength(pathLength / 2);
       startPoint = path.getPointAtLength(cardinalityOffset);
       endPoint = path.getPointAtLength(pathLength - cardinalityOffset);
     }
 
     setAnchors({
-      label: {
-        x: labelPoint.x - labelWidth / 2,
-        y: labelPoint.y + labelHeight / 2,
-      },
       start: { x: startPoint.x, y: startPoint.y },
       end: { x: endPoint.x, y: endPoint.y },
     });
-  }, [d, composite, data.name, settings.showRelationshipLabels]);
+  }, [d, composite]);
 
   let cardinalityStart = "1";
   let cardinalityEnd = "1";
@@ -255,19 +243,6 @@ const RelationshipPath = memo(function RelationshipPath({
         fill="none"
         cursor="pointer"
       />
-      {settings.showRelationshipLabels && (
-        <text
-          x={anchors?.label.x ?? 0}
-          y={anchors?.label.y ?? 0}
-          fill={data.color ?? (settings.mode === "dark" ? "lightgrey" : "#333")}
-          fontSize={labelFontSize}
-          fontWeight={500}
-          ref={labelRef}
-          className="group-hover:fill-sky-600"
-        >
-          {data.name}
-        </text>
-      )}
       {anchors && settings.showCardinality && (
         <>
           <CardinalityLabel
