@@ -1,0 +1,392 @@
+{
+  "formatVersion": 1,
+  "app": "drawdb-local",
+  "diagramId": "00000000-0000-4000-8000-000000000001",
+  "database": "generic",
+  "name": "Shop schema",
+  "lastModified": "2026-12-02T00:00:00.000Z",
+  "tables": [
+    {
+      "id": "t1",
+      "name": "customers",
+      "x": 72,
+      "y": 406,
+      "width": 300,
+      "fields": [
+        {
+          "id": "t1.f1",
+          "name": "id",
+          "type": "INT",
+          "default": "",
+          "check": "",
+          "primary": true,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t1.f2",
+          "name": "email",
+          "type": "TEXT",
+          "default": "",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t1.f3",
+          "name": "name",
+          "type": "TEXT",
+          "default": "",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        }
+      ],
+      "comment": "",
+      "indices": [],
+      "uniqueConstraints": [],
+      "color": "#175e7a",
+      "areaId": "area1"
+    },
+    {
+      "id": "t2",
+      "name": "orders",
+      "x": 72,
+      "y": 92,
+      "width": 300,
+      "fields": [
+        {
+          "id": "t2.f1",
+          "name": "id",
+          "type": "INT",
+          "default": "",
+          "check": "",
+          "primary": true,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t2.f2",
+          "name": "customer_id",
+          "type": "INT",
+          "default": "",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t2.f3",
+          "name": "placed_at",
+          "type": "TEXT",
+          "default": "",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t2.f4",
+          "name": "status",
+          "type": "TEXT",
+          "default": "",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        }
+      ],
+      "comment": "",
+      "indices": [],
+      "uniqueConstraints": [],
+      "color": "#175e7a",
+      "areaId": "area1"
+    },
+    {
+      "id": "t3",
+      "name": "order_items",
+      "x": 612,
+      "y": 92,
+      "width": 300,
+      "fields": [
+        {
+          "id": "t3.f1",
+          "name": "id",
+          "type": "INT",
+          "default": "",
+          "check": "",
+          "primary": true,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t3.f2",
+          "name": "order_id",
+          "type": "INT",
+          "default": "",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t3.f3",
+          "name": "product_id",
+          "type": "INT",
+          "default": "",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t3.f4",
+          "name": "quantity",
+          "type": "TEXT",
+          "default": "",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        }
+      ],
+      "comment": "",
+      "indices": [],
+      "uniqueConstraints": [],
+      "color": "#175e7a",
+      "areaId": "area1"
+    },
+    {
+      "id": "t4",
+      "name": "products",
+      "x": 72,
+      "y": 949,
+      "width": 300,
+      "fields": [
+        {
+          "id": "t4.f1",
+          "name": "id",
+          "type": "INT",
+          "default": "",
+          "check": "",
+          "primary": true,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t4.f2",
+          "name": "sku",
+          "type": "TEXT",
+          "default": "",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t4.f3",
+          "name": "name",
+          "type": "TEXT",
+          "default": "",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t4.f4",
+          "name": "price",
+          "type": "TEXT",
+          "default": "",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        }
+      ],
+      "comment": "",
+      "indices": [],
+      "uniqueConstraints": [],
+      "color": "#175e7a",
+      "areaId": "area2"
+    },
+    {
+      "id": "t5",
+      "name": "categories",
+      "x": 612,
+      "y": 949,
+      "width": 300,
+      "fields": [
+        {
+          "id": "t5.f1",
+          "name": "id",
+          "type": "INT",
+          "default": "",
+          "check": "",
+          "primary": true,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t5.f2",
+          "name": "name",
+          "type": "TEXT",
+          "default": "",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        }
+      ],
+      "comment": "",
+      "indices": [],
+      "uniqueConstraints": [],
+      "color": "#175e7a",
+      "areaId": "area2"
+    }
+  ],
+  "relationships": [
+    {
+      "id": "r1",
+      "name": "fk_orders_customer_id_customers",
+      "startTableId": "t2",
+      "startFieldId": "t2.f2",
+      "endTableId": "t1",
+      "endFieldId": "t1.f1",
+      "cardinality": "many_to_one",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "color": "#808080"
+    },
+    {
+      "id": "r2",
+      "name": "fk_order_items_order_id_orders",
+      "startTableId": "t3",
+      "startFieldId": "t3.f2",
+      "endTableId": "t2",
+      "endFieldId": "t2.f1",
+      "cardinality": "many_to_one",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "color": "#808080"
+    },
+    {
+      "id": "r3",
+      "name": "fk_order_items_product_id_products",
+      "startTableId": "t3",
+      "startFieldId": "t3.f3",
+      "endTableId": "t4",
+      "endFieldId": "t4.f1",
+      "cardinality": "many_to_one",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "color": "#808080"
+    },
+    {
+      "id": "r4",
+      "name": "fk_products_id_categories",
+      "startTableId": "t4",
+      "startFieldId": "t4.f1",
+      "endTableId": "t5",
+      "endFieldId": "t5.f1",
+      "cardinality": "many_to_one",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "color": "#808080"
+    },
+    {
+      "id": "c1",
+      "name": "composition_order_items_orders",
+      "kind": "composition",
+      "startTableId": "t3",
+      "endTableId": "t2",
+      "cardinality": "one_to_one",
+      "fields": [],
+      "startFieldId": "",
+      "endFieldId": "",
+      "startLabel": "0..*",
+      "endLabel": "1",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "color": "#d1b765"
+    }
+  ],
+  "notes": [
+    {
+      "id": 1,
+      "areaId": "area1",
+      "x": 72,
+      "y": 609,
+      "title": "Checkout",
+      "content": "One order owns its line items. A line item points at one product.",
+      "color": "#fcf7ac",
+      "height": 128,
+      "width": 240
+    }
+  ],
+  "subjectAreas": [
+    {
+      "id": "area1",
+      "name": "Sales",
+      "x": 40,
+      "y": 40,
+      "width": 904,
+      "height": 729,
+      "color": "#f2fcf7"
+    },
+    {
+      "id": "area2",
+      "name": "Catalog",
+      "x": 40,
+      "y": 897,
+      "width": 904,
+      "height": 308,
+      "color": "#f2fcf7"
+    }
+  ],
+  "views": [],
+  "sqlHeader": "",
+  "pan": {
+    "x": 0,
+    "y": 0
+  },
+  "zoom": 1,
+  "enums": [],
+  "types": []
+}

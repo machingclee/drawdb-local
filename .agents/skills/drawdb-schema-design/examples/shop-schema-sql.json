@@ -1,0 +1,363 @@
+{
+  "formatVersion": 1,
+  "app": "drawdb-local",
+  "diagramId": "00000000-0000-4000-8000-000000000002",
+  "database": "postgresql",
+  "name": "Shop schema SQL",
+  "lastModified": "2026-12-02T00:00:00.000Z",
+  "tables": [
+    {
+      "id": "t1",
+      "name": "customers",
+      "x": 40,
+      "y": 40,
+      "width": 300,
+      "fields": [
+        {
+          "id": "t1.f1",
+          "name": "id",
+          "type": "SERIAL",
+          "default": "",
+          "check": "",
+          "primary": true,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t1.f2",
+          "name": "email",
+          "type": "VARCHAR",
+          "default": "",
+          "check": "",
+          "primary": false,
+          "unique": true,
+          "notNull": true,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t1.f3",
+          "name": "name",
+          "type": "TEXT",
+          "default": "",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        }
+      ],
+      "comment": "",
+      "indices": [],
+      "uniqueConstraints": [],
+      "color": "#175e7a"
+    },
+    {
+      "id": "t2",
+      "name": "categories",
+      "x": 580,
+      "y": 40,
+      "width": 300,
+      "fields": [
+        {
+          "id": "t2.f1",
+          "name": "id",
+          "type": "SERIAL",
+          "default": "",
+          "check": "",
+          "primary": true,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t2.f2",
+          "name": "name",
+          "type": "TEXT",
+          "default": "",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": true,
+          "increment": false,
+          "comment": ""
+        }
+      ],
+      "comment": "",
+      "indices": [],
+      "uniqueConstraints": [],
+      "color": "#175e7a"
+    },
+    {
+      "id": "t3",
+      "name": "products",
+      "x": 1120,
+      "y": 40,
+      "width": 300,
+      "fields": [
+        {
+          "id": "t3.f1",
+          "name": "id",
+          "type": "SERIAL",
+          "default": "",
+          "check": "",
+          "primary": true,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t3.f2",
+          "name": "category_id",
+          "type": "INTEGER",
+          "default": "",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": true,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t3.f3",
+          "name": "sku",
+          "type": "VARCHAR",
+          "default": "",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": true,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t3.f4",
+          "name": "price",
+          "type": "NUMERIC",
+          "default": "0",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": true,
+          "increment": false,
+          "comment": ""
+        }
+      ],
+      "comment": "",
+      "indices": [],
+      "uniqueConstraints": [],
+      "color": "#175e7a"
+    },
+    {
+      "id": "t4",
+      "name": "orders",
+      "x": 40,
+      "y": 414,
+      "width": 300,
+      "fields": [
+        {
+          "id": "t4.f1",
+          "name": "id",
+          "type": "SERIAL",
+          "default": "",
+          "check": "",
+          "primary": true,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t4.f2",
+          "name": "customer_id",
+          "type": "INTEGER",
+          "default": "",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": true,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t4.f3",
+          "name": "placed_at",
+          "type": "TIMESTAMPTZ",
+          "default": "now()",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": true,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t4.f4",
+          "name": "status",
+          "type": "TEXT",
+          "default": "new",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": true,
+          "increment": false,
+          "comment": ""
+        }
+      ],
+      "comment": "",
+      "indices": [],
+      "uniqueConstraints": [],
+      "color": "#175e7a"
+    },
+    {
+      "id": "t5",
+      "name": "order_items",
+      "x": 580,
+      "y": 414,
+      "width": 300,
+      "fields": [
+        {
+          "id": "t5.f1",
+          "name": "order_id",
+          "type": "INTEGER",
+          "default": "",
+          "check": "",
+          "primary": true,
+          "unique": false,
+          "notNull": true,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t5.f2",
+          "name": "product_id",
+          "type": "INTEGER",
+          "default": "",
+          "check": "",
+          "primary": true,
+          "unique": false,
+          "notNull": true,
+          "increment": false,
+          "comment": ""
+        },
+        {
+          "id": "t5.f3",
+          "name": "quantity",
+          "type": "INTEGER",
+          "default": "1",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": true,
+          "increment": false,
+          "comment": ""
+        }
+      ],
+      "comment": "",
+      "indices": [],
+      "uniqueConstraints": [],
+      "color": "#175e7a"
+    }
+  ],
+  "relationships": [
+    {
+      "id": "r1",
+      "name": "fk_products_category_id_categories",
+      "startTableId": "t3",
+      "startFieldId": "t3.f2",
+      "endTableId": "t2",
+      "endFieldId": "t2.f1",
+      "fields": [
+        {
+          "startFieldId": "t3.f2",
+          "endFieldId": "t2.f1"
+        }
+      ],
+      "cardinality": "many_to_one",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "color": "#808080"
+    },
+    {
+      "id": "r2",
+      "name": "fk_orders_customer_id_customers",
+      "startTableId": "t4",
+      "startFieldId": "t4.f2",
+      "endTableId": "t1",
+      "endFieldId": "t1.f1",
+      "fields": [
+        {
+          "startFieldId": "t4.f2",
+          "endFieldId": "t1.f1"
+        }
+      ],
+      "cardinality": "many_to_one",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "color": "#808080"
+    },
+    {
+      "id": "r3",
+      "name": "fk_order_items_order_id_orders",
+      "startTableId": "t5",
+      "startFieldId": "t5.f1",
+      "endTableId": "t4",
+      "endFieldId": "t4.f1",
+      "fields": [
+        {
+          "startFieldId": "t5.f1",
+          "endFieldId": "t4.f1"
+        }
+      ],
+      "cardinality": "many_to_one",
+      "updateConstraint": "No action",
+      "deleteConstraint": "Cascade",
+      "color": "#808080"
+    },
+    {
+      "id": "r4",
+      "name": "fk_order_items_product_id_products",
+      "startTableId": "t5",
+      "startFieldId": "t5.f2",
+      "endTableId": "t3",
+      "endFieldId": "t3.f1",
+      "fields": [
+        {
+          "startFieldId": "t5.f2",
+          "endFieldId": "t3.f1"
+        }
+      ],
+      "cardinality": "many_to_one",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "color": "#808080"
+    }
+  ],
+  "notes": [
+    {
+      "id": 1,
+      "x": 1540,
+      "y": 40,
+      "title": "SQL comments",
+      "content": "orders: Customer orders\norders.status: new, paid, shipped",
+      "color": "#fcf7ac",
+      "height": 128,
+      "width": 280
+    }
+  ],
+  "subjectAreas": [],
+  "views": [],
+  "sqlHeader": "",
+  "pan": {
+    "x": 0,
+    "y": 0
+  },
+  "zoom": 1,
+  "enums": [],
+  "types": []
+}

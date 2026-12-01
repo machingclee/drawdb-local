@@ -27,3 +27,7 @@ dist-ssr
 src-tauri/target/
 src-tauri/gen/
 release/
+
+# Local scratch files/directories (build probes, generated test output)
+.tmp-*
+.tmp/

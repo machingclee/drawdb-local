@@ -1,0 +1,46 @@
+{
+  "name": "Shop schema",
+  "database": "generic",
+  "areas": ["Sales", "Catalog"],
+  "tables": [
+    { "name": "customers", "area": "Sales", "rows": ["id", "email", "name"] },
+    {
+      "name": "orders",
+      "area": "Sales",
+      "rows": ["id", "customer_id", "placed_at", "status"]
+    },
+    {
+      "name": "order_items",
+      "area": "Sales",
+      "rows": ["id", "order_id", "product_id", "quantity"]
+    },
+    {
+      "name": "products",
+      "area": "Catalog",
+      "rows": ["id", "sku", "name", "price"]
+    },
+    { "name": "categories", "area": "Catalog", "rows": ["id", "name"] }
+  ],
+  "associations": [
+    { "from": "orders.customer_id", "to": "customers.id" },
+    { "from": "order_items.order_id", "to": "orders.id" },
+    { "from": "order_items.product_id", "to": "products.id" },
+    { "from": "products.id", "to": "categories.id" }
+  ],
+  "classRelations": [
+    {
+      "kind": "composition",
+      "whole": "orders",
+      "part": "order_items",
+      "wholeMultiplicity": "1",
+      "partMultiplicity": "0..*"
+    }
+  ],
+  "notes": [
+    {
+      "area": "Sales",
+      "title": "Checkout",
+      "content": "One order owns its line items. A line item points at one product."
+    }
+  ]
+}
