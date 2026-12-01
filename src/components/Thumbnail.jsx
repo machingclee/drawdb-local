@@ -7,7 +7,7 @@ import {
   gridSize,
   gridCircleRadius,
 } from "../data/constants";
-import { getTableWidth } from "../utils/utils";
+import { getReadableTextColor, getTableWidth } from "../utils/utils";
 
 export default function Thumbnail({ diagram, i, zoom, theme }) {
   return (
@@ -78,21 +78,17 @@ export default function Thumbnail({ diagram, i, zoom, theme }) {
               key={i}
             >
               <div
-                className={`border rounded-md ${
-                  theme === "dark"
-                    ? "bg-zinc-800"
-                    : "border-zinc-300 bg-zinc-100"
+                className={`rounded-sm shadow-sm ${
+                  theme === "dark" ? "bg-zinc-800" : "bg-zinc-100"
                 }`}
               >
-                <div
-                  className="h-2 w-full rounded-t-sm"
-                  style={{ backgroundColor: table.color }}
-                />
-                <div className="rounded-b-[3px]">
+                <div>
                   <div
-                    className={`font-bold py-1 px-2 border-b ${
-                      theme === "dark" ? "bg-zinc-900" : "bg-zinc-200"
-                    } border-gray-300`}
+                    className="font-bold py-1 px-2 border-b border-gray-300"
+                    style={{
+                      backgroundColor: table.color,
+                      color: getReadableTextColor(table.color),
+                    }}
                   >
                     {table.name}
                   </div>
@@ -149,11 +145,8 @@ export default function Thumbnail({ diagram, i, zoom, theme }) {
                 strokeWidth="0.5"
               />
               <foreignObject x={x} y={y} width={w} height={h}>
-                <div className="text-gray-900 w-full h-full px-4 py-2">
-                  <label htmlFor={`note_${n.id}`} className="ms-4">
-                    {n.title}
-                  </label>
-                  <div className="mt-[2px]">{n.content}</div>
+                <div className="text-gray-900 w-full h-full px-3 pb-2 pt-6">
+                  <div>{n.content}</div>
                 </div>
               </foreignObject>
             </g>

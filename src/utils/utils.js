@@ -212,6 +212,8 @@ export function getRelatedFieldKeysByTable(relationships = []) {
     keys.add(key);
   };
   for (const relationship of relationships) {
+    // Class relationships are drawn between cards, not between columns.
+    if (relationship.kind && relationship.kind !== "fk") continue;
     for (const pair of getRelationshipFields(relationship)) {
       add(relationship.startTableId, pair.startFieldId);
       add(relationship.endTableId, pair.endFieldId);
@@ -289,4 +291,49 @@ export function getTableCenter(table, showComments = true) {
     x: table.x + getTableWidth(table) / 2,
     y: table.y + getTableHeight(table, showComments) / 2,
   };
+}
+
+/**
+ * Picks black or white for text drawn on top of the given colour, so a table
+ * header stays readable whatever colour the user picked.
+ */
+export function getReadableTextColor(color) {
+  const hex = String(color ?? "").replace("#", "");
+  const full =
+    hex.length === 3
+      ? hex
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : hex;
+  const value = parseInt(full.slice(0, 6), 16);
+  if (Number.isNaN(value)) return "#ffffff";
+  const r = (value >> 16) & 255;
+  const g = (value >> 8) & 255;
+  const b = value & 255;
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.6 ? "#1c1c1f" : "#ffffff";
+}
+
+/**
+ * Mixes a hex colour with white, returning an opaque pastel. Using a solid
+ * colour (instead of an alpha tint) keeps the hue readable on top of the card
+ * background in every webview.
+ */
+export function tintColor(color, ratio = 0.3) {
+  const hex = String(color ?? "").replace("#", "");
+  const full =
+    hex.length === 3
+      ? hex
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : hex;
+  const value = parseInt(full.slice(0, 6), 16);
+  if (Number.isNaN(value)) return "#f2f4f5";
+  const r = (value >> 16) & 255;
+  const g = (value >> 8) & 255;
+  const b = value & 255;
+  const mix = (c) => Math.round(c * ratio + 255 * (1 - ratio));
+  return `rgb(${mix(r)}, ${mix(g)}, ${mix(b)})`;
 }

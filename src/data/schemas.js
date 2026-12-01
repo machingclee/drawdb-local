@@ -39,9 +39,7 @@ export const tableSchema = {
       },
     },
     comment: { type: "string" },
-    locked: { type: "boolean" },
     hidden: { type: "boolean" },
-    collapsed: { type: "boolean" },
     indices: {
       type: "array",
       items: {
@@ -89,7 +87,6 @@ export const areaSchema = {
     y: { type: "number" },
     width: { type: "number" },
     height: { type: "number" },
-    locked: { type: "boolean" },
     hidden: { type: "boolean" },
     color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
   },
@@ -108,7 +105,6 @@ export const noteSchema = {
     color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
     height: { type: "number" },
     width: { type: "number" },
-    locked: { type: "boolean" },
   },
   required: ["id", "x", "y", "title", "content", "color", "height"],
 };
@@ -207,7 +203,6 @@ export const viewSchema = {
     },
     comment: { type: "string" },
     materialized: { type: "boolean" },
-    locked: { type: "boolean" },
     hidden: { type: "boolean" },
     color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
   },

@@ -38,8 +38,11 @@ export function jsonToMermaid(obj) {
     })
     .join("\n\n");
 
-  const mermaidRelationships = obj.relationships?.length
-    ? obj.relationships
+  const erRelationships = (obj.relationships ?? []).filter(
+    (r) => !r.kind || r.kind === "fk",
+  );
+  const mermaidRelationships = erRelationships.length
+    ? erRelationships
         .map((r) => {
           const startTable = obj.tables.find(
             (t) => t.id === r.startTableId,

@@ -202,8 +202,6 @@ function createTable(parsed) {
       unique: index.unique,
     })),
     uniqueConstraints: [],
-    locked: false,
-    collapsed: false,
   };
 }
 

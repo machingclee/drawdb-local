@@ -58,7 +58,7 @@ export function jsonToDocumentation(obj) {
 
         const references = relationshipByField(
           table.id,
-          obj.relationships,
+          (obj.relationships ?? []).filter((r) => !r.kind || r.kind === "fk"),
           field.id,
         ).join(", ");
 
@@ -118,8 +118,11 @@ export function jsonToDocumentation(obj) {
       .map((rel) => rel.name);
   }
 
-  const documentationRelationships = obj.relationships?.length
-    ? obj.relationships
+  const erRelationships = (obj.relationships ?? []).filter(
+    (r) => !r.kind || r.kind === "fk",
+  );
+  const documentationRelationships = erRelationships.length
+    ? erRelationships
         .map((r) => {
           const startTable = obj.tables.find(
             (t) => t.id === r.startTableId,

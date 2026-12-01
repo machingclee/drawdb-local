@@ -6,7 +6,7 @@ export const LayoutContext = createContext(null);
 
 const defaultLayout = {
   header: true,
-  sidebar: true,
+  sidebar: false,
   issues: true,
   toolbar: true,
   dbmlEditor: false,

@@ -322,6 +322,9 @@ export function getIssues(diagram) {
     visitedTables.add(tableId);
 
     diagram.relationships.forEach((r) => {
+      // Class relationships (aggregation, inheritance, ...) are not foreign
+      // keys, so cycles between them carry no SQL meaning.
+      if (r.kind && r.kind !== "fk") return;
       if (r.startTableId === tableId && r.startTableId !== r.endTableId) {
         checkCircularRelationships(r.endTableId, [...visited]);
       }

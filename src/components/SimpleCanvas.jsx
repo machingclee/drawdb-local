@@ -5,7 +5,8 @@ import {
   tableHeaderHeight,
   tableWidth,
 } from "../data/constants";
-import { calcPath } from "../utils/calcPath";
+import { calcPath, calcClassPath } from "../utils/calcPath";
+import { getReadableTextColor } from "../utils/utils";
 
 function Table({ table, grab }) {
   const [isHovered, setIsHovered] = useState(false);
@@ -37,14 +38,16 @@ function Table({ table, grab }) {
     >
       <div
         className={`border-2 ${
-          isHovered ? "border-dashed border-blue-500" : "border-zinc-300"
-        } select-none rounded-lg w-full bg-zinc-100 text-zinc-800`}
+          isHovered ? "border-dashed border-blue-500" : "border-transparent"
+        } select-none w-full bg-zinc-100 text-zinc-800`}
       >
         <div
-          className={`h-[10px] w-full rounded-t-md`}
-          style={{ backgroundColor: table.color }}
-        />
-        <div className="font-bold h-[40px] flex justify-between items-center border-b border-zinc-400 bg-zinc-200 px-3">
+          className="font-bold h-[57px] flex justify-between items-center border-b border-zinc-400 px-3"
+          style={{
+            backgroundColor: table.color,
+            color: getReadableTextColor(table.color),
+          }}
+        >
           {table.name}
         </div>
         {table.fields.map((e, i) => (
@@ -52,7 +55,8 @@ function Table({ table, grab }) {
             key={i}
             className={`${
               i === table.fields.length - 1 ? "" : "border-b border-gray-400"
-            } h-[36px] px-2 py-1 flex justify-between`}
+            } px-2 py-1 flex justify-between`}
+            style={{ height: tableFieldHeight }}
             onPointerEnter={(e) => e.isPrimary && setHoveredField(i)}
             onPointerLeave={(e) => e.isPrimary && setHoveredField(-1)}
             onPointerDown={(e) => {
@@ -103,31 +107,39 @@ function Relationship({ relationship, tables }) {
     <g className="select-none">
       <path
         ref={pathRef}
-        d={calcPath({
-          startFieldIndex: relationship.startFieldId,
-          endFieldIndex: relationship.endFieldId,
-          startTable: {
-            x: tables[relationship.startTableId].x,
-            y: tables[relationship.startTableId].y,
-          },
-          endTable: {
-            x: tables[relationship.endTableId].x,
-            y: tables[relationship.endTableId].y,
-          },
-        })}
+        d={
+          relationship.kind && relationship.kind !== "fk"
+            ? calcClassPath(
+                tables[relationship.startTableId],
+                tables[relationship.endTableId],
+                false,
+              ).path
+            : calcPath({
+                startFieldIndex: relationship.startFieldId,
+                endFieldIndex: relationship.endFieldId,
+                startTable: {
+                  x: tables[relationship.startTableId].x,
+                  y: tables[relationship.startTableId].y,
+                },
+                endTable: {
+                  x: tables[relationship.endTableId].x,
+                  y: tables[relationship.endTableId].y,
+                },
+              })
+        }
         stroke="gray"
         fill="none"
         strokeWidth={2}
       />
-      {arrow && (
+      {arrow && !(relationship.kind && relationship.kind !== "fk") && (
         <polygon
           points={[
             `${arrow.x},${arrow.y}`,
-            `${arrow.x - 9 * Math.cos(arrow.angle) + 4 * Math.sin(arrow.angle)},${
-              arrow.y - 9 * Math.sin(arrow.angle) - 4 * Math.cos(arrow.angle)
+            `${arrow.x - 15 * Math.cos(arrow.angle) + 6.5 * Math.sin(arrow.angle)},${
+              arrow.y - 15 * Math.sin(arrow.angle) - 6.5 * Math.cos(arrow.angle)
             }`,
-            `${arrow.x - 9 * Math.cos(arrow.angle) - 4 * Math.sin(arrow.angle)},${
-              arrow.y - 9 * Math.sin(arrow.angle) + 4 * Math.cos(arrow.angle)
+            `${arrow.x - 15 * Math.cos(arrow.angle) - 6.5 * Math.sin(arrow.angle)},${
+              arrow.y - 15 * Math.sin(arrow.angle) + 6.5 * Math.cos(arrow.angle)
             }`,
           ].join(" ")}
           fill="gray"

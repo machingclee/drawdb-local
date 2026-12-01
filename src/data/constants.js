@@ -1,9 +1,14 @@
 export const defaultBlue = "#175e7a";
+export const defaultAreaColor = "#f2fcf7";
 export const defaultNoteTheme = "#fcf7ac";
 export const defaultRelationshipColor = "#808080";
 export const noteWidth = 180;
 export const noteRadius = 3;
 export const noteFold = 24;
+// Vertical space the note box adds around its text: the folded corner clearance
+// on top (pt-6) plus the bottom padding (pb-2). Kept in one place so the auto
+// height in Note.jsx and NoteFields.jsx stay in sync.
+export const noteContentOffset = noteFold + 8;
 export const darkBgTheme = "#16161A";
 export const stringColor = "text-orange-500";
 export const intColor = "text-yellow-500";
@@ -17,17 +22,68 @@ export const geometricColor = "text-fuchsia-500";
 export const vectorColor = "text-slate-500";
 export const otherColor = "text-zinc-500";
 export const dateColor = "text-cyan-500";
-export const tableHeaderHeight = 50;
-export const tableWidth = 220;
+export const tableHeaderHeight = 44;
+export const tableWidth = 300;
 export const minTableWidth = 180;
 export const maxTableWidth = 480;
 export const gridSize = 24;
 export const gridCircleRadius = 0.85;
-export const tableFieldHeight = 36;
-export const tableColorStripHeight = 7;
+export const tableFieldHeight = 44;
+// Fixed card theme (pale gold fill, gold outline). Table colour data is kept per table
+// but no longer drives the card styling.
+export const tableBorderColor = "#d1b765";
+// Multiplicity text needs more contrast than the connector line it sits on.
+export const classRelationshipLabelColor = "#8a6a1f";
+export const tableHeaderTint = "#fdf2d0";
+export const tableTitleFontSize = 18;
+export const tableFieldFontSize = 17;
+export const tableColorStripHeight = 0;
 export const pngExportPixelRatio = 4;
 export const minAreaSize = 120;
 export const keyboardPanStep = 60;
+
+export const RelationshipKind = {
+  FOREIGN_KEY: "fk",
+  COMPOSITION: "composition",
+  AGGREGATION: "aggregation",
+  INHERITANCE: "inheritance",
+};
+
+export const classRelationshipKinds = [
+  RelationshipKind.COMPOSITION,
+  RelationshipKind.AGGREGATION,
+  RelationshipKind.INHERITANCE,
+];
+
+export const relationshipKindLabels = {
+  [RelationshipKind.COMPOSITION]: "Composition",
+  [RelationshipKind.AGGREGATION]: "Aggregation",
+  [RelationshipKind.INHERITANCE]: "Inheritance",
+};
+
+// The UML multiplicities offered for a class relationship end. The stored
+// value stays a free string so older diagrams with custom text still render.
+export const classMultiplicities = ["1", "0..1", "0..*", "1..*", "1..*"];
+
+export function classMultiplicityOptions(current, noneLabel = "None") {
+  const value = current ?? "";
+  return [
+    ...classMultiplicities.map((multiplicity) => ({
+      label: multiplicity,
+      value: multiplicity,
+    })),
+    ...(value && !classMultiplicities.includes(value)
+      ? [{ label: value, value }]
+      : []),
+    { label: noneLabel, value: "" },
+  ];
+}
+
+export function isClassRelationship(relationship) {
+  return Boolean(
+    relationship?.kind && relationship.kind !== RelationshipKind.FOREIGN_KEY,
+  );
+}
 
 export const Cardinality = {
   ONE_TO_ONE: "one_to_one",

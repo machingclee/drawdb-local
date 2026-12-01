@@ -20,7 +20,6 @@ import TypesTab from "./TypesTab/TypesTab";
 import Issues from "./Issues";
 import AreasTab from "./AreasTab/AreasTab";
 import NotesTab from "./NotesTab/NotesTab";
-import TablesTab from "./TablesTab/TablesTab";
 import ViewsTab from "./ViewsTab/ViewsTab";
 import { databases } from "../../data/databases";
 import EnumsTab from "./EnumsTab/EnumsTab";
@@ -44,11 +43,6 @@ export default memo(function SidePanel({ width, resize, setResize }) {
 
   const tabList = useMemo(() => {
     const tabs = [
-      {
-        tab: `${t("tables")} (${tablesCount})`,
-        itemKey: Tab.TABLES,
-        component: <TablesTab />,
-      },
       {
         tab: `${t("views")} (${viewsCount})`,
         itemKey: Tab.VIEWS,
@@ -99,7 +93,6 @@ export default memo(function SidePanel({ width, resize, setResize }) {
   }, [
     t,
     database,
-    tablesCount,
     viewsCount,
     relationshipsCount,
     areasCount,

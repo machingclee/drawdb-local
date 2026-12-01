@@ -31,7 +31,6 @@ export default function ViewsContextProvider({ children }) {
       comment: "",
       materialized: false,
       color: defaultBlue,
-      locked: false,
     };
     if (data) {
       setViews((prev) => {

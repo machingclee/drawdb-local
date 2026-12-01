@@ -1,68 +1,62 @@
-import { memo, useContext, useMemo, useState } from "react";
+import { memo, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Action,
-  Tab,
   ObjectType,
+  tableFieldHeight,
+  tableBorderColor,
+  tableFieldFontSize,
+  tableHeaderTint,
+  tableTitleFontSize,
   tableHeaderHeight,
   tableColorStripHeight,
+  classRelationshipKinds,
+  relationshipKindLabels,
 } from "../../data/constants";
 import {
-  IconChevronDown,
-  IconChevronUp,
-  IconMore,
-  IconMinus,
   IconDeleteStroked,
   IconEditStroked,
   IconCopyStroked,
   IconKeyStroked,
-  IconLock,
-  IconUnlock,
 } from "@douyinfe/semi-icons";
 import { nanoid } from "nanoid";
-import {
-  Popover,
-  Tag,
-  Button,
-  ButtonGroup,
-  SideSheet,
-  Divider,
-} from "@douyinfe/semi-ui";
-import { useLayout, useSettings, useDiagram, useSelect } from "../../hooks";
+import { useLayout, useSettings, useSelect } from "../../hooks";
 import { DiagramActionsContext } from "../../context/DiagramContext";
 import { UndoRedoActionsContext } from "../../context/UndoRedoContext";
 import { SelectActionsContext } from "../../context/SelectContext";
-import TableInfo from "../EditorSidePanel/TablesTab/TableInfo";
 import { useTranslation } from "react-i18next";
-import { resolveType } from "../../utils/customTypes";
-import { isRtl } from "../../i18n/utils/rtl";
-import i18n from "../../i18n/i18n";
 import {
   getCommentHeight,
   getFieldOffsetY,
   getTableHeight,
   getTableWidth,
   getVisibleFieldEntries,
-  getRelationshipFields,
 } from "../../utils/utils";
 import ResizeHandles from "./ResizeHandles";
 
 const shadowInset = 12;
 
+// UML notation hints shown next to the class relationship entries.
+const classKindGlyphs = {
+  composition: "◆",
+  aggregation: "◇",
+  inheritance: "△",
+};
+
 export default memo(function Table({
   tableData,
   isSelected,
-  database,
   relatedFieldKeys,
   onPointerDown,
   setHoveredTable,
   handleGripField,
   setLinkingLine,
+  onStartClassLink,
 }) {
-  const [hoveredField, setHoveredField] = useState(null);
   const [hovered, setHovered] = useState(false);
   const [resizeEngaged, setResizeEngaged] = useState(false);
   const { layout } = useLayout();
-  const { addTable, deleteTable, deleteField, updateTable } = useContext(
+  const { addTable, deleteTable, updateField, updateTable } = useContext(
     DiagramActionsContext,
   );
   const { setUndoStack, setRedoStack } = useContext(UndoRedoActionsContext);
@@ -70,11 +64,15 @@ export default memo(function Table({
   const { t } = useTranslation();
   const { setSelectedElement, setBulkSelectedElements } =
     useContext(SelectActionsContext);
-
-  const borderColor = useMemo(
-    () => (settings.mode === "light" ? "border-zinc-300" : "border-zinc-600"),
-    [settings.mode],
-  );
+  const { selectedElement } = useSelect();
+  const pointerFieldRef = useRef(null);
+  const rowDragRef = useRef(null);
+  const [editingFieldId, setEditingFieldId] = useState(null);
+  const [dropTargetId, setDropTargetId] = useState(null);
+  const [fieldMenu, setFieldMenu] = useState(null);
+  const [tableMenu, setTableMenu] = useState(null);
+  const [editingTableName, setEditingTableName] = useState(false);
+  const renameInputRef = useRef(null);
 
   const width = getTableWidth(tableData);
 
@@ -93,75 +91,6 @@ export default memo(function Table({
     [visibleFieldEntries],
   );
 
-  const toggleTableCollapse = (e) => {
-    e.stopPropagation();
-    if (layout.readOnly) return;
-
-    const collapsed = !tableData.collapsed;
-    setUndoStack((prev) => [
-      ...prev,
-      {
-        action: Action.EDIT,
-        element: ObjectType.TABLE,
-        component: "self",
-        tid: tableData.id,
-        undo: { collapsed: tableData.collapsed },
-        redo: { collapsed },
-        message: t("edit_table", {
-          tableName: tableData.name,
-          extra: "[collapse fields]",
-        }),
-      },
-    ]);
-    setRedoStack([]);
-    updateTable(tableData.id, { collapsed });
-  };
-
-  const lockUnlockTable = (e) => {
-    const locking = !tableData.locked;
-    updateTable(tableData.id, { locked: locking });
-
-    const lockTable = () => {
-      setSelectedElement((prev) => ({
-        ...prev,
-        element: ObjectType.NONE,
-        id: -1,
-        open: false,
-      }));
-      setBulkSelectedElements((prev) =>
-        prev.filter(
-          (el) => el.id !== tableData.id || el.type !== ObjectType.TABLE,
-        ),
-      );
-    };
-
-    const unlockTable = () => {
-      const elementInBulk = {
-        id: tableData.id,
-        type: ObjectType.TABLE,
-        initialCoords: { x: tableData.x, y: tableData.y },
-        currentCoords: { x: tableData.x, y: tableData.y },
-      };
-      if (e.ctrlKey || e.metaKey) {
-        setBulkSelectedElements((prev) => [...prev, elementInBulk]);
-      } else {
-        setBulkSelectedElements([elementInBulk]);
-      }
-      setSelectedElement((prev) => ({
-        ...prev,
-        element: ObjectType.TABLE,
-        id: tableData.id,
-        open: false,
-      }));
-    };
-
-    if (locking) {
-      lockTable();
-    } else {
-      unlockTable();
-    }
-  };
-
   const duplicateTable = () => {
     if (layout.readOnly) return;
     const duplicated = {
@@ -174,21 +103,6 @@ export default memo(function Table({
       indices: tableData.indices.map((idx) => ({ ...idx, id: nanoid() })),
     };
     addTable({ table: duplicated });
-  };
-
-  const openEditor = () => {
-    setSelectedElement((prev) => ({
-      ...prev,
-      ...(layout.sidebar && { currentTab: Tab.TABLES }),
-      element: ObjectType.TABLE,
-      id: tableData.id,
-      open: true,
-    }));
-    if (layout.sidebar) {
-      document
-        .getElementById(`scroll_table_${tableData.id}`)
-        ?.scrollIntoView({ behavior: "smooth" });
-    }
   };
 
   const resizeTable = ({ width: nextWidth, x: nextX }) => {
@@ -231,7 +145,154 @@ export default memo(function Table({
     setRedoStack([]);
   };
 
+  useEffect(() => {
+    const input = renameInputRef.current;
+    if (editingFieldId === null || !input) return;
+    input.focus();
+    input.select();
+  }, [editingFieldId]);
+
+  const commitTableName = (value) => {
+    setEditingTableName(false);
+    const name = value.trim();
+    if (!name || name === tableData.name) return;
+    setUndoStack((prev) => [
+      ...prev,
+      {
+        action: Action.EDIT,
+        element: ObjectType.TABLE,
+        component: "self",
+        tid: tableData.id,
+        undo: { name: tableData.name },
+        redo: { name },
+        message: t("edit_table", { tableName: name, extra: "[name]" }),
+      },
+    ]);
+    setRedoStack([]);
+    updateTable(tableData.id, { name });
+  };
+
+  const toggleFieldPrimary = (fieldId) => {
+    const fieldData = tableData.fields.find((f) => f.id === fieldId);
+    if (!fieldData) return;
+    setUndoStack((prev) => [
+      ...prev,
+      {
+        action: Action.EDIT,
+        element: ObjectType.TABLE,
+        component: "field",
+        tid: tableData.id,
+        fid: fieldData.id,
+        undo: { primary: fieldData.primary },
+        redo: { primary: !fieldData.primary },
+        message: t("edit_table", {
+          tableName: tableData.name,
+          extra: "[field]",
+        }),
+      },
+    ]);
+    setRedoStack([]);
+    updateField(tableData.id, fieldData.id, { primary: !fieldData.primary });
+  };
+
+  const applyFieldOrder = (fields, from, to) => {
+    const next = [...fields];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    return next;
+  };
+
+  const reorderField = (sourceId, targetId) => {
+    const ids = tableData.fields.map((f) => f.id);
+    const from = ids.indexOf(sourceId);
+    const to = ids.indexOf(targetId);
+    if (from === -1 || to === -1 || from === to) return;
+    setUndoStack((prev) => [
+      ...prev,
+      {
+        action: Action.EDIT,
+        element: ObjectType.TABLE,
+        component: "fields_reorder",
+        tid: tableData.id,
+        from,
+        to,
+        message: t("edit_table", {
+          tableName: tableData.name,
+          extra: "[reorder fields]",
+        }),
+      },
+    ]);
+    setRedoStack([]);
+    updateTable(tableData.id, {
+      fields: applyFieldOrder(tableData.fields, from, to),
+    });
+  };
+
+  const commitFieldName = (fieldData, value) => {
+    setEditingFieldId(null);
+    const name = value.trim();
+    if (!name || name === fieldData.name) return;
+    setUndoStack((prev) => [
+      ...prev,
+      {
+        action: Action.EDIT,
+        element: ObjectType.TABLE,
+        component: "field",
+        tid: tableData.id,
+        fid: fieldData.id,
+        undo: { name: fieldData.name },
+        redo: { name },
+        message: t("edit_table", {
+          tableName: tableData.name,
+          extra: "[field]",
+        }),
+      },
+    ]);
+    setRedoStack([]);
+    updateField(tableData.id, fieldData.id, { name });
+  };
+
+  const handleRowPointerDown = (e, fieldData) => {
+    if (!e.isPrimary || (e.button !== undefined && e.button !== 0)) return;
+    // The row owns its gestures; the canvas must not drag the table with it.
+    e.stopPropagation();
+    if (layout.readOnly) return;
+    pointerFieldRef.current = fieldData.id;
+    setSelectedElement((prev) => ({
+      ...prev,
+      element: ObjectType.TABLE,
+      id: tableData.id,
+      fid: fieldData.id,
+      open: false,
+    }));
+    rowDragRef.current = { fieldId: fieldData.id, targetId: null };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+
+  const handleRowPointerMove = (e) => {
+    const drag = rowDragRef.current;
+    if (!drag) return;
+    const row = document
+      .elementFromPoint(e.clientX, e.clientY)
+      ?.closest?.("[data-field-row]");
+    const targetId = row?.getAttribute("data-field-id") ?? null;
+    drag.targetId = targetId;
+    setDropTargetId(targetId === drag.fieldId ? null : targetId);
+  };
+
+  const handleRowPointerUp = () => {
+    const drag = rowDragRef.current;
+    rowDragRef.current = null;
+    setDropTargetId(null);
+    if (!drag || !drag.targetId) return;
+    reorderField(drag.fieldId, drag.targetId);
+  };
+
   if (tableData.hidden) return null;
+
+  // the header is a pale tint of the table colour, so dark text always reads
+  const headerTextColor = "#1c1c1f";
+  const tableLabel = tableData.name?.trim() ? tableData.name : "(unnamed)";
 
   return (
     <>
@@ -241,183 +302,305 @@ export default memo(function Table({
         y={tableData.y - shadowInset}
         width={width + shadowInset * 2}
         height={height + shadowInset * 2}
-        className="group"
-        onPointerDown={() => onPointerDown(tableData, ObjectType.TABLE)}
+        onPointerDown={() =>
+          onPointerDown(tableData, ObjectType.TABLE, pointerFieldRef.current)
+        }
         onPointerEnter={(e) => e.isPrimary && setHovered(true)}
         onPointerLeave={(e) => e.isPrimary && setHovered(false)}
       >
         <div className="pointer-events-none" style={{ padding: shadowInset }}>
           <div
-            onDoubleClick={openEditor}
-            className={`pointer-events-auto cursor-move shadow-[0_4px_4px_rgb(0_0_0/0.15)] border-2 hover:border-dashed hover:border-blue-500
-               select-none rounded-lg w-full ${
+            onPointerDown={(e) => {
+              // Clicks that miss a row select the card, not the last row.
+              pointerFieldRef.current = null;
+              // The right button opens the card menu instead of panning.
+              if (e.button === 2) e.stopPropagation();
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setTableMenu({ x: e.clientX, y: e.clientY });
+            }}
+            onPointerEnter={(e) => {
+              if (!e.isPrimary) return;
+              setHoveredTable({ tableId: tableData.id, fieldId: null });
+            }}
+            onPointerLeave={(e) => {
+              if (!e.isPrimary) return;
+              setHoveredTable({ tableId: null, fieldId: null });
+            }}
+            className={`pointer-events-auto cursor-move shadow-[0_2px_6px_rgb(0_0_0/0.12)] border
+               select-none w-full ${
                  settings.mode === "light"
-                   ? "bg-zinc-100 text-zinc-800"
-                   : "bg-zinc-800 text-zinc-200"
+                   ? "bg-white text-zinc-800"
+                   : "bg-zinc-900 text-zinc-200"
                } ${
                  resizeEngaged
                    ? "border-dashed border-blue-500"
                    : isSelected
-                     ? "border-solid border-blue-500"
-                     : borderColor
+                     ? "border-blue-500"
+                     : ""
                }`}
-            style={{ direction: "ltr" }}
+            style={{
+              direction: "ltr",
+              borderColor:
+                isSelected || resizeEngaged ? undefined : tableBorderColor,
+            }}
           >
             <div
-              className="h-[10px] w-full rounded-t-md"
-              style={{ backgroundColor: tableData.color }}
-            />
-            <div
-              className={`${
-                visibleFieldEntries.length === 0
-                  ? "rounded-b-md"
-                  : "border-b border-gray-400"
-              } ${
-                settings.mode === "light" ? "bg-zinc-100" : "bg-zinc-900"
-              } ${tableData.comment && settings.showComments ? "pb-3" : ""}`}
+              onPointerDown={() => {
+                pointerFieldRef.current = null;
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                if (layout.readOnly) return;
+                setEditingTableName(true);
+              }}
+              className="group"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                height: tableHeaderHeight,
+                boxSizing: "border-box",
+                fontWeight: 700,
+                backgroundColor: tableHeaderTint,
+                color: headerTextColor,
+                borderBottom:
+                  visibleFieldEntries.length === 0
+                    ? "none"
+                    : `1px solid ${tableBorderColor}`,
+              }}
             >
-              <div
-                className={`overflow-hidden font-bold h-[40px] flex justify-between items-center gap-2`}
+              <button
+                type="button"
+                aria-label={t("class_relationship")}
+                title={t("class_relationship_hint")}
+                className="shrink-0 flex items-center justify-center"
+                style={{ marginLeft: 8, width: 12, height: 12 }}
+                onPointerDown={(e) => {
+                  if (!e.isPrimary || layout.readOnly) return;
+                  e.stopPropagation();
+                  e.currentTarget.releasePointerCapture?.(e.pointerId);
+                  handleGripField();
+                  setLinkingLine((prev) => ({
+                    ...prev,
+                    startFieldId: null,
+                    startTableId: tableData.id,
+                    startX: tableData.x + width,
+                    startY: tableData.y + tableHeaderHeight / 2,
+                    endX: tableData.x + width,
+                    endY: tableData.y + tableHeaderHeight / 2,
+                  }));
+                }}
+                onDoubleClick={(e) => e.stopPropagation()}
               >
-                <div className="px-3 overflow-hidden text-ellipsis whitespace-nowrap min-w-0 flex-1">
-                  {tableData.name}
-                </div>
-                <div className="hidden group-hover:flex items-center shrink-0 pe-2">
-                  <ButtonGroup
-                    type="tertiary"
-                    size="small"
-                    aria-label={t("table_actions")}
-                  >
-                    <Button
-                      size="small"
-                      type="tertiary"
-                      title={
-                        tableData.locked ? t("unlock_table") : t("lock_table")
-                      }
-                      icon={
-                        tableData.locked ? (
-                          <IconLock size="small" />
-                        ) : (
-                          <IconUnlock size="small" />
-                        )
-                      }
-                      disabled={layout.readOnly}
-                      onClick={lockUnlockTable}
-                    />
-                    <Button
-                      size="small"
-                      type="tertiary"
-                      icon={
-                        tableData.collapsed ? (
-                          <IconChevronDown size="small" />
-                        ) : (
-                          <IconChevronUp size="small" />
-                        )
-                      }
-                      disabled={layout.readOnly}
-                      aria-label={
-                        tableData.collapsed
-                          ? t("expand_unlinked_columns")
-                          : t("collapse_unlinked_columns")
-                      }
-                      title={
-                        tableData.collapsed
-                          ? t("expand_unlinked_columns")
-                          : t("collapse_unlinked_columns")
-                      }
-                      onClick={toggleTableCollapse}
-                      onPointerDown={(e) => e.stopPropagation()}
-                    />
-                    <Popover
-                      key={tableData.id}
-                      content={
-                        <div className="popover-theme flex flex-col py-1 min-w-[160px]">
-                          <Button
-                            icon={<IconEditStroked />}
-                            type="tertiary"
-                            theme="borderless"
-                            block
-                            style={{ justifyContent: "flex-start" }}
-                            onClick={openEditor}
-                          >
-                            {t("edit")}
-                          </Button>
-                          <Button
-                            icon={<IconCopyStroked />}
-                            type="tertiary"
-                            theme="borderless"
-                            block
-                            style={{ justifyContent: "flex-start" }}
-                            onClick={duplicateTable}
-                            disabled={layout.readOnly}
-                          >
-                            {t("duplicate")}
-                          </Button>
-                          <Divider className="!my-1" />
-                          <Button
-                            icon={<IconDeleteStroked />}
-                            type="danger"
-                            theme="borderless"
-                            block
-                            style={{ justifyContent: "flex-start" }}
-                            onClick={() => deleteTable(tableData.id)}
-                            disabled={layout.readOnly}
-                          >
-                            {t("delete")}
-                          </Button>
-                        </div>
-                      }
-                      position="rightTop"
-                      style={{ padding: 8 }}
-                      showArrow
-                      trigger="click"
-                    >
-                      <Button
-                        size="small"
-                        type="tertiary"
-                        icon={<IconMore size="small" />}
-                        title={t("see_more")}
-                      />
-                    </Popover>
-                  </ButtonGroup>
-                </div>
-              </div>
-              {tableData.comment && settings.showComments && (
-                <div className="text-xs px-3 break-words line-clamp-5">
-                  {tableData.comment}
-                </div>
-              )}
-            </div>
-
-            {visibleFieldEntries.map(({ field: e }, i) => {
-              return settings.showFieldSummary ? (
-                <Popover
-                  key={e.id ?? i}
-                  content={
-                    <FieldSummary
-                      field={e}
-                      tableId={tableData.id}
-                      database={database}
-                    />
-                  }
-                  position="right"
-                  showArrow
-                  style={
-                    isRtl(i18n.language)
-                      ? { direction: "rtl" }
-                      : { direction: "ltr" }
-                  }
+                {/*
+                  The diamond is an SVG path rather than a rotated <span>.
+                  WebKit paints a CSS-transformed element inside an SVG
+                  <foreignObject> a second time at a fixed spot on the canvas,
+                  which left stray diamonds floating over the diagram.
+                */}
+                <svg
+                  aria-hidden="true"
+                  width={12}
+                  height={12}
+                  viewBox="0 0 12 12"
+                  style={{ cursor: "crosshair", display: "block" }}
                 >
-                  {field(e, i)}
-                </Popover>
-              ) : (
-                field(e, i)
-              );
-            })}
+                  <path
+                    d="M6 0.9 11.1 6 6 11.1 0.9 6Z"
+                    fill="none"
+                    stroke="#2f68ad"
+                    strokeWidth={1.3}
+                  />
+                </svg>
+              </button>
+              <div
+                style={{
+                  flex: 1,
+                  padding: "0 8px",
+                  textAlign: "center",
+                  lineHeight: 1.15,
+                  fontSize: tableTitleFontSize,
+                }}
+              >
+                {editingTableName ? (
+                  <input
+                    autoFocus
+                    defaultValue={tableData.name}
+                    onFocus={(e) => e.target.select()}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    onBlur={(e) => commitTableName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        commitTableName(e.currentTarget.value);
+                      } else if (e.key === "Escape") {
+                        setEditingTableName(false);
+                      }
+                    }}
+                    style={{
+                      width: "100%",
+                      textAlign: "center",
+                      fontWeight: 700,
+                      fontSize: tableTitleFontSize,
+                      background: "transparent",
+                      border: "none",
+                      outline: "none",
+                      color: "inherit",
+                    }}
+                  />
+                ) : (
+                  tableLabel
+                )}
+              </div>
+              {/* Mirrors the grip's footprint (8px offset + 12px handle) on the
+                  right, so the centred title lands on the card's centre line. */}
+              <div
+                aria-hidden
+                style={{
+                  flexShrink: 0,
+                  marginRight: 8,
+                  width: 12,
+                  height: 12,
+                }}
+              />
+            </div>
+            {tableData.comment && settings.showComments && (
+              <div className="text-xs px-3 pb-3 break-words line-clamp-5">
+                {tableData.comment}
+              </div>
+            )}
+
+            {visibleFieldEntries.map(({ field: e }, i) => field(e, i))}
           </div>
         </div>
       </foreignObject>
-      {!layout.readOnly && !tableData.locked && (
+      {fieldMenu &&
+        createPortal(
+          <div
+            className="fixed inset-0"
+            style={{ zIndex: 1000 }}
+            onPointerDown={() => setFieldMenu(null)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setFieldMenu(null);
+            }}
+          >
+            <div
+              className="absolute popover-theme border border-color rounded-md shadow-lg py-1 w-48"
+              style={{ left: fieldMenu.x, top: fieldMenu.y }}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-left hover-1"
+                onClick={() => {
+                  toggleFieldPrimary(fieldMenu.fieldId);
+                  setFieldMenu(null);
+                }}
+              >
+                <IconKeyStroked size="small" />
+                {t("primary")}
+                {tableData.fields.find((f) => f.id === fieldMenu.fieldId)
+                  ?.primary && <span className="ms-auto">✓</span>}
+              </button>
+              <button
+                type="button"
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-left hover-1"
+                onClick={() => {
+                  setEditingFieldId(fieldMenu.fieldId);
+                  setFieldMenu(null);
+                }}
+              >
+                <IconEditStroked size="small" />
+                {t("rename")}
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
+      {tableMenu &&
+        createPortal(
+          <div
+            className="fixed inset-0"
+            style={{ zIndex: 1000 }}
+            onPointerDown={() => setTableMenu(null)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setTableMenu(null);
+            }}
+          >
+            <div
+              className="absolute popover-theme border border-color rounded-md shadow-lg py-1 w-56"
+              style={{ left: tableMenu.x, top: tableMenu.y }}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-left hover-1"
+                onClick={() => {
+                  setEditingTableName(true);
+                  setTableMenu(null);
+                }}
+              >
+                <IconEditStroked size="small" />
+                {t("rename")}
+              </button>
+              <button
+                type="button"
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-left hover-1"
+                disabled={layout.readOnly}
+                onClick={() => {
+                  duplicateTable();
+                  setTableMenu(null);
+                }}
+              >
+                <IconCopyStroked size="small" />
+                {t("duplicate")}
+              </button>
+              <div className="border-t border-color my-1" />
+              <div className="px-3 py-1 text-xs font-semibold opacity-70">
+                {t("class_relationship")}
+              </div>
+              {classRelationshipKinds.map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left hover-1"
+                  disabled={layout.readOnly}
+                  onClick={() => {
+                    onStartClassLink?.(tableData.id, kind);
+                    setTableMenu(null);
+                  }}
+                >
+                  <span
+                    className="shrink-0 text-center"
+                    style={{ width: 12, color: tableBorderColor, fontSize: 11 }}
+                  >
+                    {classKindGlyphs[kind]}
+                  </span>
+                  {relationshipKindLabels[kind]}
+                </button>
+              ))}
+              <div className="border-t border-color my-1" />
+              <button
+                type="button"
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-left hover-1 text-red-600"
+                disabled={layout.readOnly}
+                onClick={() => {
+                  deleteTable(tableData.id);
+                  setTableMenu(null);
+                }}
+              >
+                <IconDeleteStroked size="small" />
+                {t("delete")}
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
+      {!layout.readOnly && (
         <ResizeHandles
           x={tableData.x}
           y={tableData.y}
@@ -433,17 +616,33 @@ export default memo(function Table({
   );
 
   function field(fieldData, index) {
-    const fieldResolved = resolveType(database, fieldData.type);
     const showFieldComment = fieldData.comment && settings.showComments;
+    const isFieldSelected =
+      selectedElement.element === ObjectType.TABLE &&
+      selectedElement.id === tableData.id &&
+      selectedElement.fid === fieldData.id;
     return (
       <div
-        className={`${
-          index === visibleFields.length - 1 ? "" : "border-b border-gray-400"
-        } group w-full overflow-hidden`}
+        key={fieldData.id ?? index}
+        data-field-row=""
+        data-field-id={fieldData.id}
+        className={`group/row w-full overflow-hidden ${
+          dropTargetId === fieldData.id ? "border-t-2 border-t-sky-500" : ""
+        }`}
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          if (layout.readOnly) return;
+          setEditingFieldId(fieldData.id);
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (layout.readOnly) return;
+          setFieldMenu({ x: e.clientX, y: e.clientY, fieldId: fieldData.id });
+        }}
         onPointerEnter={(e) => {
           if (!e.isPrimary) return;
 
-          setHoveredField(index);
           setHoveredTable({
             tableId: tableData.id,
             fieldId: fieldData.id,
@@ -452,7 +651,6 @@ export default memo(function Table({
         onPointerLeave={(e) => {
           if (!e.isPrimary) return;
 
-          setHoveredField(null);
           setHoveredTable({
             tableId: null,
             fieldId: null,
@@ -462,19 +660,32 @@ export default memo(function Table({
           // Required for onPointerLeave to trigger when a touch pointer leaves
           // https://stackoverflow.com/a/70976017/1137077
           e.target.releasePointerCapture(e.pointerId);
+          handleRowPointerDown(e, fieldData);
         }}
+        onPointerMove={handleRowPointerMove}
+        onPointerUp={handleRowPointerUp}
+        onPointerCancel={handleRowPointerUp}
       >
-        <div className="h-[36px] px-2 py-1 flex justify-between items-center gap-1">
-          <div
-            className={`${
-              hoveredField === index ? "text-zinc-400" : ""
-            } flex items-center gap-2 overflow-hidden`}
-          >
+        <div
+          style={{ height: tableFieldHeight, fontSize: tableFieldFontSize }}
+          className={`px-2 flex justify-between items-center gap-1 ${
+            isFieldSelected ? "bg-sky-100" : ""
+          }`}
+        >
+          <div className="flex items-center gap-2 overflow-hidden">
             <button
-              className="shrink-0 w-[10px] h-[10px] bg-[#2f68adcc] rounded-full"
+              type="button"
+              aria-label={t("add_relationship")}
+              title={t("add_relationship")}
+              className={`shrink-0 w-[10px] h-[10px] rounded-full bg-[#2f68adcc] transition-opacity ${
+                isFieldSelected
+                  ? "opacity-100"
+                  : "opacity-0 pointer-events-none group-hover/row:opacity-100 group-hover/row:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto"
+              }`}
               onPointerDown={(e) => {
                 if (!e.isPrimary) return;
 
+                e.stopPropagation();
                 handleGripField();
                 const fieldY =
                   tableData.y +
@@ -503,50 +714,33 @@ export default memo(function Table({
                 }));
               }}
             />
-            <span
-              className="overflow-hidden text-ellipsis whitespace-nowrap"
-              title={fieldData.name}
-            >
-              {fieldData.name}
-            </span>
-          </div>
-          <div className="text-zinc-400">
-            {hoveredField === index ? (
-              <Button
-                theme="solid"
-                size="small"
-                style={{
-                  backgroundColor: "#d42020b3",
-                }}
-                icon={<IconMinus />}
-                disabled={layout.readOnly}
-                onClick={() => {
-                  if (layout.readOnly) return;
-                  deleteField(fieldData, tableData.id);
+            {editingFieldId === fieldData.id ? (
+              <input
+                ref={renameInputRef}
+                defaultValue={fieldData.name}
+                className="w-full min-w-0 bg-transparent font-inherit outline-none"
+                onPointerDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                onBlur={(e) => commitFieldName(fieldData, e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    commitFieldName(fieldData, e.currentTarget.value);
+                  } else if (e.key === "Escape") {
+                    setEditingFieldId(null);
+                  }
                 }}
               />
-            ) : settings.showDataTypes ? (
-              <div className="flex gap-1 items-center">
-                {fieldData.primary && <IconKeyStroked />}
-                {!fieldData.notNull && <span className="font-mono">?</span>}
-                <span
-                  className={
-                    "font-mono " +
-                    (fieldResolved.isCustom ? "" : fieldResolved.color)
-                  }
-                  style={
-                    fieldResolved.isCustom ? { color: fieldResolved.color } : {}
-                  }
-                >
-                  {fieldData.type +
-                    ((fieldResolved.isSized || fieldResolved.hasPrecision) &&
-                    fieldData.size &&
-                    fieldData.size !== ""
-                      ? `(${fieldData.size})`
-                      : "")}
-                </span>
-              </div>
-            ) : null}
+            ) : (
+              <span
+                className="overflow-hidden text-ellipsis whitespace-nowrap"
+                title={fieldData.name}
+              >
+                {fieldData.name}
+              </span>
+            )}
+          </div>
+          <div className="text-zinc-400">
+            {fieldData.primary && <IconKeyStroked />}
           </div>
         </div>
         {showFieldComment && (
@@ -562,121 +756,3 @@ export default memo(function Table({
     );
   }
 });
-
-function FieldSummary({ field: e, tableId, database }) {
-  const { tables, relationships } = useDiagram();
-  const { t } = useTranslation();
-  const resolved = resolveType(database, e.type);
-
-  let matchedEndFieldId = null;
-  const rel = relationships.find((r) => {
-    if (r.startTableId !== tableId) return false;
-    const pair = getRelationshipFields(r).find((p) => p.startFieldId === e.id);
-    if (!pair) return false;
-    matchedEndFieldId = pair.endFieldId;
-    return true;
-  });
-  const refTable = rel && tables.find((tbl) => tbl.id === rel.endTableId);
-  const refField = refTable?.fields.find((f) => f.id === matchedEndFieldId);
-  const reference =
-    refTable && refField
-      ? { tableName: refTable.name, fieldName: refField.name }
-      : null;
-
-  return (
-    <div className="popover-theme">
-      <div
-        className="flex justify-between items-center pb-2"
-        style={{ direction: "ltr" }}
-      >
-        <p className="me-4 font-bold">{e.name}</p>
-        <p
-          className={
-            "ms-4 font-mono " + (resolved.isCustom ? "" : resolved.color)
-          }
-          style={resolved.isCustom ? { color: resolved.color } : {}}
-        >
-          {e.type +
-            ((resolved.isSized || resolved.hasPrecision) &&
-            e.size &&
-            e.size !== ""
-              ? "(" + e.size + ")"
-              : "")}
-        </p>
-      </div>
-      <hr />
-      {e.primary && (
-        <Tag color="blue" className="me-2 my-2">
-          {t("primary_key")}
-        </Tag>
-      )}
-      {e.unique && (
-        <Tag color="amber" className="me-2 my-2">
-          {t("unique")}
-        </Tag>
-      )}
-      {e.notNull && (
-        <Tag color="purple" className="me-2 my-2">
-          {t("not_null")}
-        </Tag>
-      )}
-      {e.increment && (
-        <Tag color="green" className="me-2 my-2">
-          {t("autoincrement")}
-        </Tag>
-      )}
-      {reference && (
-        <Tag color="light-blue" className="me-2 my-2">
-          {t("foreign_key")}
-        </Tag>
-      )}
-      {reference && (
-        <p>
-          <strong>{t("references")}: </strong>
-          {reference.tableName}({reference.fieldName})
-        </p>
-      )}
-      <p>
-        <strong>{t("default_value")}: </strong>
-        {e.default === "" ? t("not_set") : e.default}
-      </p>
-      <p className="max-w-80">
-        <strong>{t("comment")}: </strong>
-        {e.comment === "" ? t("not_set") : e.comment}
-      </p>
-    </div>
-  );
-}
-
-export function TableEditSheet() {
-  const { layout } = useLayout();
-  const { selectedElement, setSelectedElement } = useSelect();
-  const { tables } = useDiagram();
-  const { t } = useTranslation();
-
-  const tableData =
-    selectedElement.element === ObjectType.TABLE &&
-    selectedElement.open &&
-    !layout.sidebar
-      ? tables.find((table) => table.id === selectedElement.id)
-      : null;
-
-  return (
-    <SideSheet
-      title={t("edit")}
-      size="small"
-      visible={Boolean(tableData)}
-      onCancel={() =>
-        setSelectedElement((prev) => ({
-          ...prev,
-          open: !prev.open,
-        }))
-      }
-      style={{ paddingBottom: "16px" }}
-    >
-      <div className="sidesheet-theme">
-        {tableData && <TableInfo data={tableData} />}
-      </div>
-    </SideSheet>
-  );
-}

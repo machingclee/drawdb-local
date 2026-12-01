@@ -1,19 +1,7 @@
 import { memo, useMemo, useState, useRef, useEffect } from "react";
-import { Action, ObjectType, Tab, State } from "../../data/constants";
-import {
-  Input,
-  Button,
-  ButtonGroup,
-  Popover,
-  Divider,
-} from "@douyinfe/semi-ui";
-import ColorPicker from "../EditorSidePanel/ColorPicker";
-import {
-  IconEdit,
-  IconDeleteStroked,
-  IconLock,
-  IconUnlock,
-} from "@douyinfe/semi-icons";
+import { Action, ObjectType, State } from "../../data/constants";
+import { Button, ButtonGroup, SideSheet } from "@douyinfe/semi-ui";
+import { IconEdit } from "@douyinfe/semi-icons";
 import {
   useLayout,
   useUndoRedo,
@@ -24,70 +12,72 @@ import {
   useSettings,
 } from "../../hooks";
 import { useTranslation } from "react-i18next";
-import { noteWidth, noteRadius, noteFold } from "../../data/constants";
+import {
+  noteWidth,
+  noteRadius,
+  noteFold,
+  noteContentOffset,
+} from "../../data/constants";
+import NoteFields from "../EditorSidePanel/NotesTab/NoteFields";
+
+export function NoteEditSheet() {
+  const { selectedElement, setSelectedElement } = useSelect();
+  const { notes } = useNotes();
+  const { setSaveState } = useSaveState();
+  const { t } = useTranslation();
+
+  const note =
+    selectedElement.element === ObjectType.NOTE && selectedElement.open
+      ? notes.find((n) => n.id === selectedElement.id)
+      : null;
+
+  return (
+    <SideSheet
+      title={t("edit")}
+      size="small"
+      visible={Boolean(note)}
+      onCancel={() => {
+        setSelectedElement((prev) => ({
+          ...prev,
+          open: false,
+        }));
+        setSaveState(State.SAVING);
+      }}
+      style={{ paddingBottom: "16px" }}
+    >
+      <div className="sidesheet-theme">
+        {note && <NoteFields data={note} />}
+      </div>
+    </SideSheet>
+  );
+}
 
 export default memo(function Note({ data, onPointerDown }) {
   const [editField, setEditField] = useState({});
   const [hovered, setHovered] = useState(false);
   const [resizing, setResizing] = useState(false);
+  // While the caret is in the note, pointer presses select text instead of
+  // dragging the note around.
+  const [editing, setEditing] = useState(false);
+  const textareaRef = useRef(null);
+  const textRef = useRef(null);
+  const pendingCaretRef = useRef(null);
   const initialWidthRef = useRef(data.width ?? noteWidth);
   const initialXRef = useRef(data.x);
   const { layout } = useLayout();
   const { t } = useTranslation();
-  const { setSaveState } = useSaveState();
-  const { updateNote, deleteNote } = useNotes();
+  const { updateNote } = useNotes();
   const { setUndoStack, setRedoStack } = useUndoRedo();
   const { transform } = useTransform();
   const { settings } = useSettings();
-  const {
-    selectedElement,
-    setSelectedElement,
-    bulkSelectedElements,
-    setBulkSelectedElements,
-  } = useSelect();
-  const initialColorRef = useRef(data.color);
-
-  const handleColorPick = (color) => {
-    setUndoStack((prev) => {
-      let undoColor = initialColorRef.current;
-      const lastColorChange = prev.findLast(
-        (e) =>
-          e.element === ObjectType.NOTE &&
-          e.nid === data.id &&
-          e.action === Action.EDIT &&
-          e.redo?.color,
-      );
-      if (lastColorChange) {
-        undoColor = lastColorChange.redo.color;
-      }
-
-      if (color === undoColor) return prev;
-
-      const newStack = [
-        ...prev,
-        {
-          action: Action.EDIT,
-          element: ObjectType.NOTE,
-          nid: data.id,
-          undo: { color: undoColor },
-          redo: { color: color },
-          message: t("edit_note", {
-            noteTitle: data.title,
-            extra: "[color]",
-          }),
-        },
-      ];
-      return newStack;
-    });
-    setRedoStack([]);
-  };
-
+  const { selectedElement, setSelectedElement, bulkSelectedElements } =
+    useSelect();
   const handleChange = (e) => {
     const textarea = document.getElementById(`note_${data.id}`);
     if (!textarea) return;
     textarea.style.height = "0";
     textarea.style.height = textarea.scrollHeight + "px";
-    const newHeight = textarea.scrollHeight + 42;
+    const newHeight = textarea.scrollHeight + noteContentOffset;
     const updates = { content: e.target.value };
     if (newHeight !== data.height) {
       updates.height = newHeight;
@@ -100,7 +90,7 @@ export default memo(function Note({ data, onPointerDown }) {
     const textarea = document.getElementById(`note_${data.id}`);
     textarea.style.height = "0";
     textarea.style.height = textarea.scrollHeight + "px";
-    const newHeight = textarea.scrollHeight + 16 + 20 + 4;
+    const newHeight = textarea.scrollHeight + noteContentOffset;
     setUndoStack((prev) => [
       ...prev,
       {
@@ -118,64 +108,59 @@ export default memo(function Note({ data, onPointerDown }) {
     setRedoStack([]);
   };
 
-  const lockUnlockNote = (e) => {
-    const locking = !data.locked;
-    updateNote(data.id, { locked: locking });
-
-    const lockNote = () => {
-      setSelectedElement({
-        ...selectedElement,
-        element: ObjectType.NONE,
-        id: -1,
-        open: false,
-      });
-      setBulkSelectedElements((prev) =>
-        prev.filter((el) => el.id !== data.id || el.type !== ObjectType.NOTE),
-      );
-    };
-
-    const unlockNote = () => {
-      const elementInBulk = {
-        id: data.id,
-        type: ObjectType.NOTE,
-        initialCoords: { x: data.x, y: data.y },
-        currentCoords: { x: data.x, y: data.y },
-      };
-      if (e.ctrlKey || e.metaKey) {
-        setBulkSelectedElements((prev) => [...prev, elementInBulk]);
-      } else {
-        setBulkSelectedElements([elementInBulk]);
-      }
-      setSelectedElement((prev) => ({
-        ...prev,
-        element: ObjectType.NOTE,
-        id: data.id,
-        open: false,
-      }));
-    };
-
-    if (locking) {
-      lockNote();
-    } else {
-      unlockNote();
-    }
-  };
-
+  // The detail drawer (title, colour, delete) opened by the pencil button.
   const edit = () => {
     setSelectedElement((prev) => ({
       ...prev,
-      ...(layout.sidebar && { currentTab: Tab.NOTES }),
-      ...(!layout.sidebar && { element: ObjectType.NOTE }),
+      element: ObjectType.NOTE,
       id: data.id,
       open: true,
     }));
-
-    if (layout.sidebar && selectedElement.currentTab === Tab.NOTES) {
-      document
-        .getElementById(`scroll_note_${data.id}`)
-        .scrollIntoView({ behavior: "smooth" });
-    }
   };
+
+  // Double-clicking the card puts the caret in its text so the note can be
+  // edited in place, the same way a table name is edited by double-clicking it.
+  const startEditing = (e) => {
+    if (layout.readOnly) return;
+    setSelectedElement((prev) => ({
+      ...prev,
+      element: ObjectType.NOTE,
+      id: data.id,
+      open: false,
+    }));
+    if (editing) return;
+    pendingCaretRef.current =
+      e && e.clientX !== undefined ? caretOffsetAt(e.clientX, e.clientY) : null;
+    setEditing(true);
+  };
+
+  // The caret position inside the rendered text, so a double-click lands where
+  // the user pointed instead of always jumping to the end.
+  const caretOffsetAt = (x, y) => {
+    if (typeof document.caretRangeFromPoint !== "function") return null;
+    const range = document.caretRangeFromPoint(x, y);
+    const node = range?.startContainer;
+    if (!node) return null;
+    if (node.nodeType === Node.TEXT_NODE) {
+      const text = textRef.current?.firstChild;
+      return node === text ? range.startOffset : null;
+    }
+    return null;
+  };
+
+  // The textarea only exists while the note is being edited, so focus it after
+  // React has mounted it.
+  useEffect(() => {
+    if (!editing) return;
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    textarea.focus({ preventScroll: true });
+    const caret = pendingCaretRef.current;
+    const position =
+      caret === null || caret === undefined ? textarea.value.length : caret;
+    textarea.setSelectionRange(position, position);
+    pendingCaretRef.current = null;
+  }, [editing]);
 
   const isSelected = useMemo(() => {
     return (
@@ -190,19 +175,26 @@ export default memo(function Note({ data, onPointerDown }) {
   const width = data.width ?? noteWidth;
   const MIN_NOTE_WIDTH = 120;
 
+  // Keep the card tall enough for its text, whether it is rendered as text or
+  // as the editing textarea.
   useEffect(() => {
-    const textarea = document.getElementById(`note_${data.id}`);
-    if (!textarea) return;
+    const element = editing ? textareaRef.current : textRef.current;
+    if (!element) return;
 
-    textarea.style.height = "0";
-    const scrollHeight = textarea.scrollHeight;
-    textarea.style.height = scrollHeight + "px";
-    const newHeight = scrollHeight + 42;
+    let contentHeight;
+    if (element.tagName === "TEXTAREA") {
+      element.style.height = "0";
+      contentHeight = element.scrollHeight;
+      element.style.height = contentHeight + "px";
+    } else {
+      contentHeight = element.offsetHeight;
+    }
 
+    const newHeight = contentHeight + noteContentOffset;
     if (newHeight === data.height) return;
 
     updateNote(data.id, { height: newHeight });
-  }, [data.id, data.width, data.height, data.content, updateNote]);
+  }, [data.id, data.width, data.height, data.content, editing, updateNote]);
 
   return (
     <g
@@ -213,7 +205,10 @@ export default memo(function Note({ data, onPointerDown }) {
         // https://stackoverflow.com/a/70976017/1137077
         e.target.releasePointerCapture(e.pointerId);
       }}
-      onDoubleClick={edit}
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        startEditing(e);
+      }}
     >
       <path
         d={`M${data.x + noteFold} ${data.y} L${data.x + width - noteRadius} ${
@@ -256,7 +251,7 @@ export default memo(function Note({ data, onPointerDown }) {
         strokeWidth="2"
       />
 
-      {!layout.readOnly && !data.locked && hovered && (
+      {!layout.readOnly && hovered && (
         <g style={{ pointerEvents: "none" }}>
           <circle
             cx={data.x}
@@ -278,7 +273,7 @@ export default memo(function Note({ data, onPointerDown }) {
           />
         </g>
       )}
-      {!layout.readOnly && !data.locked && (
+      {!layout.readOnly && (
         <rect
           x={data.x - 4}
           y={data.y + 8}
@@ -338,7 +333,7 @@ export default memo(function Note({ data, onPointerDown }) {
         />
       )}
 
-      {!layout.readOnly && !data.locked && (
+      {!layout.readOnly && (
         <rect
           x={data.x + width - 4}
           y={data.y + 8}
@@ -397,19 +392,81 @@ export default memo(function Note({ data, onPointerDown }) {
         height={data.height}
         onPointerDown={() => onPointerDown(data, ObjectType.NOTE)}
       >
-        <div className="text-gray-900 select-none w-full h-full cursor-move px-3 py-2">
-          <div className="flex justify-between gap-1 w-full">
-            <label
-              htmlFor={`note_${data.id}`}
-              className="ms-5 overflow-hidden text-ellipsis"
+        {/*
+          The card content must stay statically positioned: a positioned element
+          inside a foreignObject is painted at its untransformed diagram
+          coordinates by WebKit, which puts the text (and the editing textarea)
+          somewhere else on the canvas.
+        */}
+        <div
+          className="text-gray-900 select-none w-full h-full cursor-move px-3 pb-2"
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            startEditing(e);
+          }}
+        >
+          {/*
+            The title sits in the strip taken by the folded corner, so it costs
+            no extra height and the content still starts noteContentOffset from
+            the top. It is clipped to one line for that reason.
+          */}
+          <div className="h-6 ms-5 flex items-center overflow-hidden">
+            <span className="truncate text-xs font-semibold">{data.title}</span>
+          </div>
+          {editing ? (
+            <textarea
+              ref={textareaRef}
+              id={`note_${data.id}`}
+              readOnly={layout.readOnly}
+              value={data.content}
+              onChange={handleChange}
+              onFocus={(e) =>
+                setEditField({
+                  content: e.target.value,
+                  height: data.height,
+                })
+              }
+              onBlur={(e) => {
+                setEditing(false);
+                handleBlur(e);
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") e.currentTarget.blur();
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+              className="w-full resize-none outline-hidden overflow-y-hidden border-none select-text"
+              style={{ backgroundColor: data.color }}
+            />
+          ) : (
+            <div
+              ref={textRef}
+              id={`note_text_${data.id}`}
+              className="w-full whitespace-pre-wrap break-words"
+              style={{ minHeight: 24 }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                startEditing(e);
+              }}
             >
-              {data.title}
-            </label>
-            {(hovered ||
-              (selectedElement.element === ObjectType.NOTE &&
-                selectedElement.id === data.id &&
-                selectedElement.open &&
-                !layout.sidebar)) && (
+              {data.content}
+            </div>
+          )}
+        </div>
+      </foreignObject>
+      {!layout.readOnly &&
+        (hovered ||
+          (selectedElement.element === ObjectType.NOTE &&
+            selectedElement.id === data.id &&
+            selectedElement.open)) && (
+          <foreignObject
+            x={data.x + width - 32}
+            y={data.y + 1}
+            width={30}
+            height={24}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <div>
               <ButtonGroup
                 type="tertiary"
                 size="small"
@@ -418,124 +475,15 @@ export default memo(function Note({ data, onPointerDown }) {
                 <Button
                   size="small"
                   type="tertiary"
-                  icon={
-                    data.locked ? (
-                      <IconLock size="small" />
-                    ) : (
-                      <IconUnlock size="small" />
-                    )
-                  }
-                  onClick={lockUnlockNote}
+                  icon={<IconEdit size="small" />}
+                  title={t("edit")}
+                  onClick={edit}
                   disabled={layout.readOnly}
                 />
-                <Popover
-                  visible={
-                    selectedElement.element === ObjectType.NOTE &&
-                    selectedElement.id === data.id &&
-                    selectedElement.open &&
-                    !layout.sidebar
-                  }
-                  onClickOutSide={() => {
-                    if (selectedElement.editFromToolbar) {
-                      setSelectedElement((prev) => ({
-                        ...prev,
-                        editFromToolbar: false,
-                      }));
-                      return;
-                    }
-                    setSelectedElement((prev) => ({
-                      ...prev,
-                      open: false,
-                    }));
-                    setSaveState(State.SAVING);
-                  }}
-                  stopPropagation
-                  content={
-                    <div className="popover-theme">
-                      <div className="font-semibold mb-2 ms-1">{t("edit")}</div>
-                      <div className="w-[280px] flex items-center mb-2">
-                        <Input
-                          value={data.title}
-                          placeholder={t("title")}
-                          className="me-2"
-                          readonly={layout.readOnly}
-                          onChange={(value) =>
-                            updateNote(data.id, { title: value })
-                          }
-                          onFocus={(e) =>
-                            setEditField({ title: e.target.value })
-                          }
-                          onBlur={(e) => {
-                            if (e.target.value === editField.title) return;
-                            setUndoStack((prev) => [
-                              ...prev,
-                              {
-                                action: Action.EDIT,
-                                element: ObjectType.NOTE,
-                                nid: data.id,
-                                undo: editField,
-                                redo: { title: e.target.value },
-                                message: t("edit_note", {
-                                  noteTitle: e.target.value,
-                                  extra: "[title]",
-                                }),
-                              },
-                            ]);
-                            setRedoStack([]);
-                          }}
-                        />
-                        <ColorPicker
-                          usePopover={true}
-                          readOnly={layout.readOnly}
-                          value={data.color}
-                          onChange={(color) => updateNote(data.id, { color })}
-                          onColorPick={(color) => handleColorPick(color)}
-                        />
-                      </div>
-                      <Divider />
-                      <Button
-                        icon={<IconDeleteStroked />}
-                        type="danger"
-                        theme="borderless"
-                        block
-                        disabled={layout.readOnly}
-                        onClick={() => deleteNote(data.id, true)}
-                      >
-                        {t("delete")}
-                      </Button>
-                    </div>
-                  }
-                  trigger="custom"
-                  position="rightTop"
-                  showArrow
-                >
-                  <Button
-                    size="small"
-                    type="tertiary"
-                    icon={<IconEdit size="small" />}
-                    onClick={edit}
-                  />
-                </Popover>
               </ButtonGroup>
-            )}
-          </div>
-          <textarea
-            id={`note_${data.id}`}
-            readOnly={layout.readOnly}
-            value={data.content}
-            onChange={handleChange}
-            onFocus={(e) =>
-              setEditField({
-                content: e.target.value,
-                height: data.height,
-              })
-            }
-            onBlur={handleBlur}
-            className="w-full resize-none outline-hidden overflow-y-hidden border-none select-none"
-            style={{ backgroundColor: data.color }}
-          />
-        </div>
-      </foreignObject>
+            </div>
+          </foreignObject>
+        )}
     </g>
   );
 });

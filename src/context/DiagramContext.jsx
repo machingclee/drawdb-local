@@ -59,7 +59,6 @@ export default function DiagramContextProvider({ children }) {
       id,
       name: `table_${id}`,
       ...cascadePosition(transform.pan, tables),
-      locked: false,
       fields: [
         {
           name: "id",
@@ -79,7 +78,6 @@ export default function DiagramContextProvider({ children }) {
       indices: [],
       uniqueConstraints: [],
       color: defaultBlue,
-      collapsed: false,
     };
     if (data) {
       setTables((prev) => {

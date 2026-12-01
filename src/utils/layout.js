@@ -13,8 +13,7 @@ import {
 
 // Each engine takes { tables, relationships, areas, settings } and resolves to
 // { tables: [{ id, x, y }], areas: [{ id, x, y, width, height }] }. Every
-// engine leaves locked tables where they are. Only "by_subject_area" moves
-// areas.
+// engine moves every table. Only "by_subject_area" moves areas.
 export const layoutEngines = [
   {
     id: "dagre_left_to_right",
@@ -63,7 +62,7 @@ async function loadElkLayoutEngine() {
 }
 
 function collectMovableTables(tables, relationships, settings) {
-  const movableTables = tables.filter((table) => !table.locked);
+  const movableTables = tables;
   const movableTableIds = new Set(movableTables.map((table) => table.id));
   const movableRelationships = relationships.filter(
     (relationship) =>
@@ -161,6 +160,20 @@ async function arrangeWithElkLayered({ tables, relationships, settings }) {
   movableRelationships.forEach((relationship, relationshipIndex) => {
     const startTable = tablesById.get(relationship.startTableId);
     const endTable = tablesById.get(relationship.endTableId);
+    // Class relationships attach to the whole table rather than a column, so
+    // they get one synthetic port per side instead of a port per field pair.
+    if (relationship.kind && relationship.kind !== "fk") {
+      elkEdges.push({
+        id: `relationship_${relationshipIndex}`,
+        sources: [
+          getOrCreatePortId(startTable, `class_${relationshipIndex}`, "EAST"),
+        ],
+        targets: [
+          getOrCreatePortId(endTable, `class_${relationshipIndex}`, "WEST"),
+        ],
+      });
+      return;
+    }
     getRelationshipFields(relationship).forEach((fieldPair, fieldPairIndex) => {
       elkEdges.push({
         id: `relationship_${relationshipIndex}_field_${fieldPairIndex}`,
@@ -298,7 +311,7 @@ function moveToOrigin(rectangles) {
 // arrangeBySubjectArea lays out the tables of each subject area with Dagre and
 // sizes the area to fit them. It then packs the areas in rows, in the order of
 // the Areas tab. Tables outside every area go into one more group at the end.
-// It leaves locked and hidden areas, and the tables in them, where they are.
+// It leaves hidden areas, and the tables in them, where they are.
 function arrangeBySubjectArea({ tables, relationships, areas, settings }) {
   const relatedFieldKeysByTable = getRelatedFieldKeysByTable(relationships);
   const getTableRectangle = (table) => ({
@@ -316,13 +329,10 @@ function arrangeBySubjectArea({ tables, relationships, areas, settings }) {
       ? table.areaId
       : findContainingArea(getTableRectangle(table), areas)?.id ?? null;
 
-  const fixedAreaIds = new Set(
-    areas.filter((a) => a.locked || a.hidden).map((a) => a.id),
-  );
+  const fixedAreaIds = new Set(areas.filter((a) => a.hidden).map((a) => a.id));
   const knownAreaIds = new Set(areas.map((a) => a.id));
   const tablesByAreaId = new Map();
   for (const table of tables) {
-    if (table.locked) continue;
     const tableAreaId = getTableAreaId(table);
     if (fixedAreaIds.has(tableAreaId)) continue;
     const groupAreaId = knownAreaIds.has(tableAreaId) ? tableAreaId : null;

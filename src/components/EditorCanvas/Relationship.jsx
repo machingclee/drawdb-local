@@ -7,18 +7,36 @@ import {
   useRef,
   useState,
 } from "react";
-import { ObjectType, Tab } from "../../data/constants";
-import { calcPath, calcCompositePath } from "../../utils/calcPath";
-import { useSettings, useLayout, useSelect, useDiagram } from "../../hooks";
+import { Action, ObjectType, Tab } from "../../data/constants";
+import {
+  calcPath,
+  calcClassPath,
+  calcCompositePath,
+} from "../../utils/calcPath";
+import {
+  classMultiplicityOptions,
+  classRelationshipLabelColor,
+  isClassRelationship,
+  tableBorderColor,
+} from "../../data/constants";
+import {
+  useSettings,
+  useLayout,
+  useSelect,
+  useDiagram,
+  useUndoRedo,
+} from "../../hooks";
+import { buildRelationshipGeometry } from "../../utils/relationshipGeometry";
+import {
+  buildMultiplicityLayout,
+  MULTIPLICITY_FONT_SIZE,
+  MULTIPLICITY_FONT_WEIGHT,
+} from "../../utils/multiplicityLayout";
 import { SelectActionsContext } from "../../context/SelectContext";
 import { useTranslation } from "react-i18next";
-import { SideSheet } from "@douyinfe/semi-ui";
+import { createPortal } from "react-dom";
+import { Select, SideSheet } from "@douyinfe/semi-ui";
 import RelationshipInfo from "../EditorSidePanel/RelationshipsTab/RelationshipInfo";
-import {
-  getVisibleFieldEntries,
-  getRelationshipFields,
-  getTableWidth,
-} from "../../utils/utils";
 
 export default memo(function Relationship({
   data,
@@ -26,6 +44,7 @@ export default memo(function Relationship({
   endTable,
   startRelatedFieldKeys,
   endRelatedFieldKeys,
+  route,
 }) {
   const { layout } = useLayout();
   const { setSelectedElement } = useContext(SelectActionsContext);
@@ -52,21 +71,19 @@ export default memo(function Relationship({
       endTable={endTable}
       startRelatedFieldKeys={startRelatedFieldKeys}
       endRelatedFieldKeys={endRelatedFieldKeys}
+      route={route}
       onEdit={edit}
     />
   );
 });
 
 export function RelationshipEditSheet() {
-  const { layout } = useLayout();
   const { selectedElement, setSelectedElement } = useSelect();
   const { relationships } = useDiagram();
   const { t } = useTranslation();
 
   const data =
-    selectedElement.element === ObjectType.RELATIONSHIP &&
-    selectedElement.open &&
-    !layout.sidebar
+    selectedElement.element === ObjectType.RELATIONSHIP && selectedElement.open
       ? relationships.find((r) => r.id === selectedElement.id)
       : null;
 
@@ -96,52 +113,74 @@ const RelationshipPath = memo(function RelationshipPath({
   endTable,
   startRelatedFieldKeys,
   endRelatedFieldKeys,
+  route,
   onEdit,
 }) {
   const { settings } = useSettings();
+  const { layout } = useLayout();
+  const { updateRelationship, deleteRelationship } = useDiagram();
+  const { setUndoStack, setRedoStack } = useUndoRedo();
+  const { t } = useTranslation();
+  const classRelation = isClassRelationship(data);
+  const kind = data.kind ?? "fk";
+
+  const changeKind = (value) => {
+    if (layout.readOnly || value === kind) return;
+    setUndoStack((prev) => [
+      ...prev,
+      {
+        action: Action.EDIT,
+        element: ObjectType.RELATIONSHIP,
+        rid: data.id,
+        undo: { kind },
+        redo: { kind: value },
+        message: t("edit_relationship", {
+          refName: data.name,
+          extra: "[kind]",
+        }),
+      },
+    ]);
+    setRedoStack([]);
+    updateRelationship(data.id, { kind: value });
+  };
+
+  const changeMultiplicity = (key, value) => {
+    if (layout.readOnly) return;
+    const previous = data[key] ?? "";
+    if (value === previous) return;
+    setUndoStack((prev) => [
+      ...prev,
+      {
+        action: Action.EDIT,
+        element: ObjectType.RELATIONSHIP,
+        rid: data.id,
+        undo: { [key]: previous },
+        redo: { [key]: value },
+        message: t("edit_relationship", {
+          refName: data.name,
+          extra: "[multiplicity]",
+        }),
+      },
+    ]);
+    setRedoStack([]);
+    updateRelationship(data.id, { [key]: value });
+  };
 
   const pathValues = useMemo(() => {
     if (!startTable || !endTable || startTable.hidden || endTable.hidden)
       return null;
 
-    const startEntries = getVisibleFieldEntries(
+    return buildRelationshipGeometry(
+      data,
       startTable,
+      endTable,
       startRelatedFieldKeys,
+      endRelatedFieldKeys,
     );
-    const endEntries = getVisibleFieldEntries(endTable, endRelatedFieldKeys);
-    const indexOf = (entries, fieldId) =>
-      entries.findIndex(
-        ({ field, originalIndex }) =>
-          field.id === fieldId || originalIndex === fieldId,
-      );
-
-    const pairs = getRelationshipFields(data);
-
-    return {
-      startFieldIndex: indexOf(startEntries, data.startFieldId),
-      endFieldIndex: indexOf(endEntries, data.endFieldId),
-      startFieldIndices: pairs.map((p) =>
-        indexOf(startEntries, p.startFieldId),
-      ),
-      endFieldIndices: pairs.map((p) => indexOf(endEntries, p.endFieldId)),
-      startTable: {
-        x: startTable.x,
-        y: startTable.y,
-        width: getTableWidth(startTable),
-        comment: startTable.comment,
-        fields: startEntries.map(({ field }) => field),
-      },
-      endTable: {
-        x: endTable.x,
-        y: endTable.y,
-        width: getTableWidth(endTable),
-        comment: endTable.comment,
-        fields: endEntries.map(({ field }) => field),
-      },
-    };
   }, [startTable, endTable, startRelatedFieldKeys, endRelatedFieldKeys, data]);
 
-  const isComposite = (pathValues?.startFieldIndices?.length ?? 0) > 1;
+  const isComposite =
+    !classRelation && (pathValues?.startFieldIndices?.length ?? 0) > 1;
 
   const composite = useMemo(() => {
     if (!pathValues || !isComposite) return null;
@@ -159,17 +198,33 @@ const RelationshipPath = memo(function RelationshipPath({
 
   const d = useMemo(() => {
     if (!pathValues) return null;
+    if (classRelation) {
+      if (route?.path) return route.path;
+      return calcClassPath(
+        pathValues.startTable,
+        pathValues.endTable,
+        settings.showComments,
+      ).path;
+    }
     if (composite) return composite.path;
+    if (route?.path) return route.path;
     return calcPath(pathValues, 1, settings.showComments);
-  }, [pathValues, composite, settings.showComments]);
+  }, [pathValues, composite, classRelation, settings.showComments, route]);
 
   const pathRef = useRef();
+  const labelMaskId = `relationship-label-mask-${data.id}`;
   const [hovered, setHovered] = useState(false);
   const [arrow, setArrow] = useState(null);
+  const [ends, setEnds] = useState(null);
+  const [labelLayout, setLabelLayout] = useState(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState({ x: 0, y: 0 });
+  const [editing, setEditing] = useState(false);
 
   useLayoutEffect(() => {
     if (!d || !pathRef.current) {
       setArrow(null);
+      setLabelLayout(null);
       return;
     }
 
@@ -190,6 +245,7 @@ const RelationshipPath = memo(function RelationshipPath({
         y: composite.endCardinality.y,
         angle: startIsLeft ? 0 : Math.PI,
       });
+      setLabelLayout(null);
       return;
     }
 
@@ -197,23 +253,87 @@ const RelationshipPath = memo(function RelationshipPath({
     const pathLength = path.getTotalLength();
     const tip = path.getPointAtLength(pathLength);
     const behind = path.getPointAtLength(Math.max(0, pathLength - 4));
+    const head = path.getPointAtLength(0);
+    const afterHead = path.getPointAtLength(Math.min(4, pathLength));
 
     setArrow({
       x: tip.x,
       y: tip.y,
       angle: Math.atan2(tip.y - behind.y, tip.x - behind.x),
     });
-  }, [d, composite, pathValues]);
+    setEnds({
+      start: {
+        x: head.x,
+        y: head.y,
+        angle: Math.atan2(head.y - afterHead.y, head.x - afterHead.x),
+      },
+      end: {
+        x: tip.x,
+        y: tip.y,
+        angle: Math.atan2(tip.y - behind.y, tip.x - behind.x),
+      },
+    });
+
+    // Class relationships can carry multiplicity labels. Place each label a
+    // fixed distance along the connector (past the end marker) and cut a gap
+    // out of the line underneath it so the text is not struck through.
+    if (!classRelation) {
+      setLabelLayout(null);
+      return;
+    }
+
+    const fontFamily =
+      typeof window === "undefined"
+        ? ""
+        : window.getComputedStyle(path.parentElement ?? path).fontFamily;
+
+    setLabelLayout(
+      buildMultiplicityLayout(path, {
+        kind,
+        startLabel: data.startLabel,
+        endLabel: data.endLabel,
+        fontFamily,
+      }),
+    );
+  }, [
+    d,
+    composite,
+    pathValues,
+    classRelation,
+    kind,
+    data.startLabel,
+    data.endLabel,
+  ]);
 
   if (!d) return null;
 
-  const arrowColor =
-    data.color ?? (settings.mode === "dark" ? "lightgrey" : "#333");
+  // Class relationships are part of the fixed card theme: they always use the
+  // gold outline, so stored colors no longer drive their styling.
+  const relationColor = classRelation
+    ? tableBorderColor
+    : data.color ?? (settings.mode === "dark" ? "lightgrey" : "#333");
+  const relationLabelColor =
+    classRelation && settings.mode !== "dark"
+      ? classRelationshipLabelColor
+      : relationColor;
 
   return (
     <g
       className="select-none group"
-      onDoubleClick={onEdit}
+      onDoubleClick={(e) => {
+        if (kind === "fk") {
+          onEdit();
+          return;
+        }
+        setMenuPos({ x: e.clientX, y: e.clientY });
+        setEditing(true);
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setMenuPos({ x: e.clientX, y: e.clientY });
+        setMenuOpen(true);
+      }}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
     >
@@ -225,20 +345,262 @@ const RelationshipPath = memo(function RelationshipPath({
         strokeWidth={12}
         cursor="pointer"
       />
+      {labelLayout && (
+        <defs>
+          <mask
+            id={labelMaskId}
+            maskUnits="userSpaceOnUse"
+            x={labelLayout.mask.x}
+            y={labelLayout.mask.y}
+            width={labelLayout.mask.width}
+            height={labelLayout.mask.height}
+          >
+            <rect
+              x={labelLayout.mask.x}
+              y={labelLayout.mask.y}
+              width={labelLayout.mask.width}
+              height={labelLayout.mask.height}
+              fill="white"
+            />
+            {labelLayout.mask.holes.map((hole, index) => (
+              <rect
+                key={index}
+                x={hole.x}
+                y={hole.y}
+                width={hole.width}
+                height={hole.height}
+                fill="black"
+              />
+            ))}
+          </mask>
+        </defs>
+      )}
       <path
         ref={pathRef}
         d={d}
         className="relationship-path"
-        style={{ stroke: hovered ? undefined : data.color }}
+        style={{ stroke: hovered ? undefined : relationColor }}
         fill="none"
         cursor="pointer"
+        mask={labelLayout ? `url(#${labelMaskId})` : undefined}
       />
-      {arrow && <DirectionArrow {...arrow} color={arrowColor} />}
+      {kind === "fk" || !kind
+        ? arrow && <DirectionArrow {...arrow} color={relationColor} />
+        : ends && (
+            <ClassRelationMarks
+              kind={kind}
+              ends={ends}
+              color={relationColor}
+              labelColor={relationLabelColor}
+              labels={labelLayout?.anchors}
+              startLabel={data.startLabel}
+              endLabel={data.endLabel}
+            />
+          )}
+      {menuOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0"
+            style={{ zIndex: 1000 }}
+            onPointerDown={() => setMenuOpen(false)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setMenuOpen(false);
+            }}
+          >
+            <div
+              className="absolute popover-theme border border-color rounded-md shadow-lg py-1 w-48"
+              style={{ left: menuPos.x, top: menuPos.y }}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              {[["fk", "Foreign key"], ...UML_KINDS].map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className="w-full px-3 py-1.5 text-left hover-1 flex items-center gap-2"
+                  onClick={() => {
+                    changeKind(value);
+                    setMenuOpen(false);
+                  }}
+                >
+                  {label}
+                  {kind === value && <span className="ms-auto">✓</span>}
+                </button>
+              ))}
+              <div className="border-t border-color my-1" />
+              <button
+                type="button"
+                className="w-full px-3 py-1.5 text-left hover-1 text-red-600"
+                onClick={() => {
+                  deleteRelationship(data.id);
+                  setMenuOpen(false);
+                }}
+              >
+                Delete relation
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
+      {editing &&
+        createPortal(
+          <div
+            className="fixed inset-0"
+            style={{ zIndex: 1000 }}
+            onPointerDown={() => setEditing(false)}
+          >
+            <div
+              className="absolute popover-theme border border-color rounded-md shadow-lg p-3 w-56"
+              style={{ left: menuPos.x, top: menuPos.y }}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <div className="text-xs font-semibold mb-1">Multiplicities</div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <div className="text-xs opacity-70 mb-1">Start</div>
+                  <Select
+                    size="small"
+                    className="w-full"
+                    disabled={layout.readOnly}
+                    value={data.startLabel ?? ""}
+                    optionList={classMultiplicityOptions(data.startLabel)}
+                    onChange={(value) =>
+                      changeMultiplicity("startLabel", value)
+                    }
+                  />
+                </div>
+                <div>
+                  <div className="text-xs opacity-70 mb-1">End</div>
+                  <Select
+                    size="small"
+                    className="w-full"
+                    disabled={layout.readOnly}
+                    value={data.endLabel ?? ""}
+                    optionList={classMultiplicityOptions(data.endLabel)}
+                    onChange={(value) => changeMultiplicity("endLabel", value)}
+                  />
+                </div>
+              </div>
+              <div className="text-xs font-semibold mt-3 mb-1">Kind</div>
+              <Select
+                size="small"
+                className="w-full"
+                disabled={layout.readOnly}
+                value={kind}
+                onChange={(value) => changeKind(value)}
+                optionList={[["fk", "Foreign key"], ...UML_KINDS].map(
+                  ([value, label]) => ({ value, label }),
+                )}
+              />
+            </div>
+          </div>,
+          document.body,
+        )}
     </g>
   );
 });
 
-function DirectionArrow({ x, y, angle, color, size = 9 }) {
+const UML_KINDS = [
+  ["composition", "Composition"],
+  ["aggregation", "Aggregation"],
+  ["inheritance", "Inheritance"],
+];
+
+function ClassRelationMarks({
+  kind,
+  ends,
+  color,
+  labelColor,
+  labels,
+  startLabel,
+  endLabel,
+}) {
+  const size = 14;
+
+  return (
+    <g className="pointer-events-none">
+      {kind === "composition" && (
+        <Diamond {...ends.end} color={color} size={size} filled />
+      )}
+      {kind === "aggregation" && (
+        <Diamond {...ends.end} color={color} size={size} />
+      )}
+      {kind === "inheritance" && (
+        <Triangle {...ends.end} color={color} size={size} />
+      )}
+      {startLabel && labels?.start && (
+        <text
+          x={labels.start.x}
+          y={labels.start.y}
+          fill={labelColor}
+          fontSize={MULTIPLICITY_FONT_SIZE}
+          fontWeight={MULTIPLICITY_FONT_WEIGHT}
+          textAnchor="middle"
+          dominantBaseline="central"
+        >
+          {startLabel}
+        </text>
+      )}
+      {endLabel && labels?.end && (
+        <text
+          x={labels.end.x}
+          y={labels.end.y}
+          fill={labelColor}
+          fontSize={MULTIPLICITY_FONT_SIZE}
+          fontWeight={MULTIPLICITY_FONT_WEIGHT}
+          textAnchor="middle"
+          dominantBaseline="central"
+        >
+          {endLabel}
+        </text>
+      )}
+    </g>
+  );
+}
+
+function Diamond({ x, y, angle, color, size, filled }) {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const tip = { x, y };
+  const midA = {
+    x: x - cos * size + sin * size * 0.55,
+    y: y - sin * size - cos * size * 0.55,
+  };
+  const midB = {
+    x: x - cos * size - sin * size * 0.55,
+    y: y - sin * size + cos * size * 0.55,
+  };
+  const back = { x: x - cos * size * 2, y: y - sin * size * 2 };
+
+  return (
+    <polygon
+      points={`${tip.x},${tip.y} ${midA.x},${midA.y} ${back.x},${back.y} ${midB.x},${midB.y}`}
+      fill={filled ? color : "white"}
+      stroke={color}
+      strokeWidth={1.5}
+    />
+  );
+}
+
+function Triangle({ x, y, angle, color, size }) {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const baseX = x - cos * size;
+  const baseY = y - sin * size;
+  const perpX = -sin * size * 0.6;
+  const perpY = cos * size * 0.6;
+
+  return (
+    <polygon
+      points={`${x},${y} ${baseX + perpX},${baseY + perpY} ${baseX - perpX},${baseY - perpY}`}
+      fill="white"
+      stroke={color}
+      strokeWidth={1.5}
+    />
+  );
+}
+
+function DirectionArrow({ x, y, angle, color, size = 15 }) {
   const backX = x - size * Math.cos(angle);
   const backY = y - size * Math.sin(angle);
   const perpX = -Math.sin(angle) * size * 0.45;

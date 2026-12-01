@@ -37,9 +37,9 @@ export default function NotesContextProvider({ children }) {
           { x: transform.pan.x, y: transform.pan.y - height / 2 },
           notes,
         ),
-        title: `note_${notes.length}`,
+        // A new note is untitled; the card only shows a title once one is set.
+        title: "",
         content: "",
-        locked: false,
         color: defaultNoteTheme,
         height,
         width: noteWidth,

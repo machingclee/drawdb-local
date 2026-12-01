@@ -2,7 +2,7 @@ import { Toast } from "@douyinfe/semi-ui";
 import { createContext, useState } from "react";
 import { nanoid } from "nanoid";
 import { useTranslation } from "react-i18next";
-import { Action, ObjectType, defaultBlue } from "../data/constants";
+import { Action, ObjectType, defaultAreaColor } from "../data/constants";
 import { useSelect, useTransform, useUndoRedo, useCollab } from "../hooks";
 import { cascadePosition } from "../utils/rect";
 
@@ -38,8 +38,7 @@ export default function AreasContextProvider({ children }) {
         ),
         width,
         height,
-        color: defaultBlue,
-        locked: false,
+        color: defaultAreaColor,
       };
       setAreas((prev) => [...prev, created]);
     }

@@ -104,12 +104,12 @@ git commit -m "Add schema design"
 
 - drawDB's own editor still writes its working cache to IndexedDB (Dexie).
 - On launch, the app clears the shared WebView diagram cache and hydrates from the current workspace's `*.json` files.
-- After an edit, a 700 ms debounced autosave writes the current diagram back to a title-derived filename with an atomic temp-file rename. Renaming the diagram renames its file and removes the old one.
+- After an edit, a 300 ms debounced autosave writes the current diagram back to a title-derived filename with an atomic temp-file rename, and hiding or closing the window flushes the latest state. A failed disk write surfaces as **Failed to save** instead of silently reporting success. Renaming the diagram renames its file and removes the old one.
 - Restarting hydrates the same files; opening drawDB-exported JSON files from another machine also works.
 - Deleting a diagram moves its JSON to `~/DrawDB/.trash/`.
 - The **Workspace** button in the editor header lets you switch folders. Existing JSON files are never deleted when switching.
 
-The workspace path is remembered per executable in the app config directory. Delete `drawdb-local-config.json` there to reset all copied apps to their portable defaults. The shared WebView cache is cleared of diagrams on every launch, so one project’s diagrams cannot appear in another copied app; JSON is the source of truth.
+The workspace path is remembered per executable in the app config directory. Delete `drawdb-local-config.json` there to reset all copied apps to their portable defaults. On launch, cached diagrams that are not in the current workspace are dropped, so one project’s diagrams cannot appear in another copied app. A cached diagram that is newer than its JSON file (for example because the last write was missed) is kept and written back to the workspace; JSON remains the source of truth.
 
 ## What changed from upstream
 
@@ -122,7 +122,11 @@ The workspace path is remembered per executable in the app config directory. Del
 - Changed the root route to the editor and removed the landing page/analytics from the startup path.
 - Forced the drawDB editor and first-run screen into light mode; removed the dark-theme toggle and menu options.
 - Relationship edges carry no text: the foreign-key constraint name and the `1`/`n` cardinality badges are gone, along with their View toggles. Direction is shown by a single arrowhead pointing from the referencing table (the one holding the foreign key) to the table it references. The FK name itself is still editable from the Relationships tab and still exported to SQL.
+- Class relationships (composition, aggregation, inheritance) wear the same gold `#d1b765` as the table cards, so the stored relationship colour no longer styles them and their colour picker is hidden. Their connector always enters the target through its top edge on a vertical run, routing over the top or around a side when a direct line would arrive sideways, so the composition diamond and inheritance triangle never sit on a card's side. When several class relationships reach the same card they get separate entry points and approach heights along that edge, and their lanes come from the same routed set as the foreign-key lines, so their markers, their final vertical runs and their side lanes never overlap another connector.
+- Every relationship line is routed as one set. A foreign-key edge keeps its own entry point on the target edge (a small fan around the field row) and its own starting point on the source edge, so relationships that meet the same field no longer share their final approach; their vertical lanes stay parallel and step around unrelated tables. The nearest lane keeps a minimum clearance from the target so the arrowhead lands on a straight run. Class connectors and composite forks take their channels from the same map, and composite attach points are reserved first, so a class lane cannot run alongside a foreign-key lane. A last pass slides a port or moves a trunk when two lines that attach to different tables still land on the same row. This replaces the per-edge midpoint trunk that made several relationships draw over each other.
+- Dropped the "Add view" buttons (toolbar and Views tab). Existing SQL views still render, edit and export, but the editor no longer creates new ones.
 - Added `build:mac`, `build:mac:dmg`, and `build:win` scripts.
+- Removed element locking: tables, notes, views and subject areas can no longer be locked, so all lock icons, the "Lock table" menu entry and the "Locked" area switch are gone, and every element stays movable and editable. Legacy `locked` flags are dropped when a diagram is read or written. The collapse arrow also left the table name row, so tables always show every column; stale `collapsed` flags are dropped the same way.
 - Pinned Tauri/Rust crate versions to Rust 1.91-compatible releases.
 
 The original drawDB editor remains the work of the drawDB contributors. See [README.md](README.md) for the upstream project description.

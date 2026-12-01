@@ -205,7 +205,11 @@ export function toDBML(diagram) {
     ...enums.map((en) => enumBlock(en.name, en.values ?? [])),
     ...inlineEnumBlocks(tables),
     ...tables.map((table) => tableBlock(table, database, enumNames)),
-    ...(diagram.relationships ?? []).map((rel) => refBlock(rel, tables)),
+    // Class relationships (aggregation, inheritance, ...) are diagram-only,
+    // so they never become DBML references.
+    ...(diagram.relationships ?? [])
+      .filter((rel) => !rel.kind || rel.kind === "fk")
+      .map((rel) => refBlock(rel, tables)),
   ]
     .filter(Boolean)
     .join("\n\n");

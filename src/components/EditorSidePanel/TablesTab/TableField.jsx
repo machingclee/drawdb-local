@@ -1,26 +1,15 @@
 import { useMemo, useState } from "react";
 import { Action, ObjectType } from "../../../data/constants";
-import { Input, Button, Popover, Select } from "@douyinfe/semi-ui";
+import { Input, Button, Popover } from "@douyinfe/semi-ui";
 import { IconMore, IconKeyStroked } from "@douyinfe/semi-icons";
-import {
-  useEnums,
-  useDiagram,
-  useTypes,
-  useUndoRedo,
-  useLayout,
-} from "../../../hooks";
+import { useDiagram, useUndoRedo, useLayout } from "../../../hooks";
 import { useTranslation } from "react-i18next";
-import { dbToTypes } from "../../../data/datatypes";
 import { DragHandle } from "../../SortableList/DragHandle";
 import FieldDetails from "./FieldDetails";
-import { getCustomTypesForDb, resolveType } from "../../../utils/customTypes";
 
 export default function TableField({ data, tid, index, inherited }) {
-  const { updateField } = useDiagram();
-  const { types } = useTypes();
-  const { enums } = useEnums();
+  const { updateField, tables } = useDiagram();
   const { layout } = useLayout();
-  const { tables, database } = useDiagram();
   const { t } = useTranslation();
   const { setUndoStack, setRedoStack } = useUndoRedo();
   const [editField, setEditField] = useState({});
@@ -62,126 +51,6 @@ export default function TableField({ data, tid, index, inherited }) {
             setRedoStack([]);
           }}
         />
-      </div>
-
-      <div className="min-w-24 flex-1/3">
-        <Select
-          className="w-full"
-          optionList={[
-            ...Object.keys(dbToTypes[database]).map((value) => ({
-              label: value,
-              value,
-            })),
-            ...Object.keys(getCustomTypesForDb(database)).map((value) => ({
-              label: value,
-              value,
-            })),
-            ...types.map((type) => ({
-              label: type.name.toUpperCase(),
-              value: type.name.toUpperCase(),
-            })),
-            ...enums.map((type) => ({
-              label: type.name.toUpperCase(),
-              value: type.name.toUpperCase(),
-            })),
-          ]}
-          filter
-          value={data.type}
-          validateStatus={data.type === "" ? "error" : "default"}
-          placeholder={t("type")}
-          onChange={(value) => {
-            if (layout.readOnly) return;
-
-            if (value === data.type) return;
-            setUndoStack((prev) => [
-              ...prev,
-              {
-                action: Action.EDIT,
-                element: ObjectType.TABLE,
-                component: "field",
-                tid: tid,
-                fid: data.id,
-                undo: { type: data.type },
-                redo: { type: value },
-                message: t("edit_table", {
-                  tableName: table.name,
-                  extra: "[field]",
-                }),
-              },
-            ]);
-            setRedoStack([]);
-            const typeInfo = resolveType(database, value);
-            const incr = data.increment && !!typeInfo.canIncrement;
-
-            if (value === "ENUM" || value === "SET") {
-              updateField(tid, data.id, {
-                type: value,
-                default: "",
-                values: data.values ? [...data.values] : [],
-                increment: incr,
-              });
-            } else if (typeInfo.isSized || typeInfo.hasPrecision) {
-              updateField(tid, data.id, {
-                type: value,
-                size: typeInfo.defaultSize,
-                increment: incr,
-              });
-            } else if (!typeInfo.hasDefault || incr) {
-              updateField(tid, data.id, {
-                type: value,
-                increment: incr,
-                default: "",
-                size: "",
-                values: [],
-              });
-            } else if (typeInfo.hasCheck) {
-              updateField(tid, data.id, {
-                type: value,
-                check: "",
-                increment: incr,
-              });
-            } else {
-              updateField(tid, data.id, {
-                type: value,
-                increment: incr,
-                size: "",
-                values: [],
-              });
-            }
-          }}
-        />
-      </div>
-
-      <div>
-        <Button
-          title={t("nullable")}
-          type={data.notNull ? "tertiary" : "primary"}
-          theme={data.notNull ? "light" : "solid"}
-          onClick={() => {
-            if (layout.readOnly) return;
-
-            setUndoStack((prev) => [
-              ...prev,
-              {
-                action: Action.EDIT,
-                element: ObjectType.TABLE,
-                component: "field",
-                tid: tid,
-                fid: data.id,
-                undo: { notNull: data.notNull },
-                redo: { notNull: !data.notNull },
-                message: t("edit_table", {
-                  tableName: table.name,
-                  extra: "[field]",
-                }),
-              },
-            ]);
-            setRedoStack([]);
-            updateField(tid, data.id, { notNull: !data.notNull });
-          }}
-        >
-          ?
-        </Button>
       </div>
 
       <div>

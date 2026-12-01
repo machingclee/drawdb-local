@@ -1,12 +1,15 @@
 import { memo, useMemo, useState } from "react";
-import { Action, Tab, ObjectType } from "../../data/constants";
+import {
+  Action,
+  Tab,
+  ObjectType,
+  tableFieldHeight,
+} from "../../data/constants";
 import {
   IconMore,
   IconDeleteStroked,
   IconEditStroked,
   IconCopyStroked,
-  IconLock,
-  IconUnlock,
 } from "@douyinfe/semi-icons";
 import { nanoid } from "nanoid";
 import {
@@ -26,7 +29,6 @@ import {
 } from "../../hooks";
 import ViewInfo from "../EditorSidePanel/ViewsTab/ViewInfo";
 import { useTranslation } from "react-i18next";
-import { resolveType } from "../../utils/customTypes";
 import {
   getViewHeight,
   getViewWidth,
@@ -38,7 +40,7 @@ export default memo(function View({ viewData, onPointerDown }) {
   const [hovered, setHovered] = useState(false);
   const [resizeEngaged, setResizeEngaged] = useState(false);
   const { layout } = useLayout();
-  const { database, tables } = useDiagram();
+  const { tables } = useDiagram();
   const { views, addView, deleteView, updateView } = useViews();
   const { settings } = useSettings();
   const { setUndoStack, setRedoStack } = useUndoRedo();
@@ -73,44 +75,6 @@ export default memo(function View({ viewData, onPointerDown }) {
       )
     );
   }, [selectedElement, viewData, bulkSelectedElements]);
-
-  const lockUnlockView = (e) => {
-    const locking = !viewData.locked;
-    updateView(viewData.id, { locked: locking });
-
-    if (locking) {
-      setSelectedElement((prev) => ({
-        ...prev,
-        element: ObjectType.NONE,
-        id: -1,
-        open: false,
-      }));
-      setBulkSelectedElements((prev) =>
-        prev.filter(
-          (el) => el.id !== viewData.id || el.type !== ObjectType.VIEW,
-        ),
-      );
-      return;
-    }
-
-    const elementInBulk = {
-      id: viewData.id,
-      type: ObjectType.VIEW,
-      initialCoords: { x: viewData.x, y: viewData.y },
-      currentCoords: { x: viewData.x, y: viewData.y },
-    };
-    if (e.ctrlKey || e.metaKey) {
-      setBulkSelectedElements((prev) => [...prev, elementInBulk]);
-    } else {
-      setBulkSelectedElements([elementInBulk]);
-    }
-    setSelectedElement((prev) => ({
-      ...prev,
-      element: ObjectType.VIEW,
-      id: viewData.id,
-      open: false,
-    }));
-  };
 
   const duplicateView = () => {
     if (layout.readOnly) return;
@@ -242,20 +206,6 @@ export default memo(function View({ viewData, onPointerDown }) {
                   size="small"
                   aria-label={t("view_actions")}
                 >
-                  <Button
-                    size="small"
-                    type="tertiary"
-                    title={viewData.locked ? t("unlock") : t("lock")}
-                    icon={
-                      viewData.locked ? (
-                        <IconLock size="small" />
-                      ) : (
-                        <IconUnlock size="small" />
-                      )
-                    }
-                    disabled={layout.readOnly}
-                    onClick={lockUnlockView}
-                  />
                   <Popover
                     key={viewData.id}
                     content={
@@ -318,41 +268,24 @@ export default memo(function View({ viewData, onPointerDown }) {
           </div>
 
           {columns.map((column, index) => {
-            const resolved = column.type
-              ? resolveType(database, column.type)
-              : null;
             return (
               <div
                 key={column.id ?? index}
                 className={`${
                   index === columns.length - 1 ? "" : "border-b border-gray-400"
-                } h-[36px] px-3 flex justify-between items-center gap-2 overflow-hidden`}
+                } px-3 flex justify-between items-center gap-2 overflow-hidden`}
+                style={{ height: tableFieldHeight }}
                 title={column.source}
               >
                 <span className="overflow-hidden text-ellipsis whitespace-nowrap">
                   {column.name}
                 </span>
-                {settings.showDataTypes && resolved && (
-                  <span
-                    className={
-                      "shrink-0 font-mono " +
-                      (resolved.isCustom ? "" : resolved.color)
-                    }
-                    style={resolved.isCustom ? { color: resolved.color } : {}}
-                  >
-                    {column.type +
-                      ((resolved.isSized || resolved.hasPrecision) &&
-                      column.size
-                        ? `(${column.size})`
-                        : "")}
-                  </span>
-                )}
               </div>
             );
           })}
         </div>
       </foreignObject>
-      {!layout.readOnly && !viewData.locked && (
+      {!layout.readOnly && (
         <ResizeHandles
           x={viewData.x}
           y={viewData.y}
@@ -370,8 +303,7 @@ export default memo(function View({ viewData, onPointerDown }) {
         visible={
           selectedElement.element === ObjectType.VIEW &&
           selectedElement.id === viewData.id &&
-          selectedElement.open &&
-          !layout.sidebar
+          selectedElement.open
         }
         onCancel={() =>
           setSelectedElement((prev) => ({ ...prev, open: !prev.open }))

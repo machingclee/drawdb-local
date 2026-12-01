@@ -2,10 +2,8 @@ import { createContext, useEffect, useState } from "react";
 
 const defaultSettings = {
   strictMode: false,
-  showFieldSummary: true,
   showGrid: true,
   snapToGrid: false,
-  showDataTypes: true,
   mode: "light",
   autosave: true,
   showDebugCoordinates: false,

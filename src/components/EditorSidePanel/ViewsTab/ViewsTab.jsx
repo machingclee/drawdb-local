@@ -1,12 +1,6 @@
 import { Collapse, Button } from "@douyinfe/semi-ui";
-import { IconPlus, IconEyeOpened, IconEyeClosed } from "@douyinfe/semi-icons";
-import {
-  useLayout,
-  useSelect,
-  useSettings,
-  useUndoRedo,
-  useViews,
-} from "../../../hooks";
+import { IconEyeOpened, IconEyeClosed } from "@douyinfe/semi-icons";
+import { useSelect, useSettings, useUndoRedo, useViews } from "../../../hooks";
 import { Action, ObjectType } from "../../../data/constants";
 import { useTranslation } from "react-i18next";
 import SearchBar from "./SearchBar";
@@ -14,26 +8,13 @@ import Empty from "../Empty";
 import ViewInfo from "./ViewInfo";
 
 export default function ViewsTab() {
-  const { views, addView } = useViews();
+  const { views } = useViews();
   const { selectedElement, setSelectedElement } = useSelect();
-  const { layout } = useLayout();
   const { t } = useTranslation();
 
   return (
     <>
-      <div className="flex gap-2">
-        <SearchBar />
-        <div>
-          <Button
-            block
-            icon={<IconPlus />}
-            onClick={() => addView()}
-            disabled={layout.readOnly}
-          >
-            {t("add_view")}
-          </Button>
-        </div>
-      </div>
+      <SearchBar />
       {views.length === 0 ? (
         <Empty title={t("no_views")} text={t("no_views_text")} />
       ) : (

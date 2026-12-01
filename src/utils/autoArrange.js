@@ -19,7 +19,7 @@ export function autoArrange(
   settings,
   { direction = "LR" } = {},
 ) {
-  const movable = tables.filter((table) => !table.locked);
+  const movable = tables;
   const movableIds = new Set(movable.map((table) => table.id));
 
   const connectedIds = new Set();

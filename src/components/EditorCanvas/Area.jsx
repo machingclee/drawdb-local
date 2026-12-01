@@ -1,32 +1,18 @@
-import { memo, useMemo, useRef, useState } from "react";
-import {
-  Button,
-  ButtonGroup,
-  Popover,
-  Input,
-  Divider,
-} from "@douyinfe/semi-ui";
-import ColorPicker from "../EditorSidePanel/ColorPicker";
-import {
-  IconEdit,
-  IconDeleteStroked,
-  IconEyeClosed,
-  IconEyeOpened,
-  IconLock,
-  IconUnlock,
-} from "@douyinfe/semi-icons";
-import { Tab, Action, ObjectType, State } from "../../data/constants";
+import { memo, useMemo, useRef } from "react";
+import { Button, SideSheet } from "@douyinfe/semi-ui";
+import { IconEdit, IconEyeClosed } from "@douyinfe/semi-icons";
+import { ObjectType, State } from "../../data/constants";
 import {
   useLayout,
   useSettings,
-  useUndoRedo,
   useSelect,
   useAreas,
-  useSaveState,
   useAreaMembership,
+  useSaveState,
 } from "../../hooks";
 import { useTranslation } from "react-i18next";
 import { useHover } from "usehooks-ts";
+import AreaProperties from "../EditorSidePanel/AreasTab/AreaProperties";
 
 const collapsedHeight = 40;
 
@@ -43,15 +29,9 @@ export default memo(function Area({
   const isHovered = useHover(ref);
   const { layout } = useLayout();
   const { settings } = useSettings();
-  const { setSaveState } = useSaveState();
-  const { updateArea } = useAreas();
   const { toggleAreaHidden } = useAreaMembership();
-  const {
-    selectedElement,
-    setSelectedElement,
-    bulkSelectedElements,
-    setBulkSelectedElements,
-  } = useSelect();
+  const { selectedElement, setSelectedElement, bulkSelectedElements } =
+    useSelect();
 
   const handleResize = (e, dir) => {
     setResize({ id: data.id, dir: dir });
@@ -63,91 +43,14 @@ export default memo(function Area({
     });
   };
 
-  const lockUnlockArea = (e) => {
-    const locking = !data.locked;
-    updateArea(data.id, { locked: locking });
-
-    const lockArea = () => {
-      setSelectedElement({
-        ...selectedElement,
-        element: ObjectType.NONE,
-        id: -1,
-        open: false,
-      });
-      setBulkSelectedElements((prev) =>
-        prev.filter((el) => el.id !== data.id || el.type !== ObjectType.AREA),
-      );
-    };
-
-    const unlockArea = () => {
-      const elementInBulk = {
-        id: data.id,
-        type: ObjectType.AREA,
-        initialCoords: { x: data.x, y: data.y },
-        currentCoords: { x: data.x, y: data.y },
-      };
-      if (e.ctrlKey || e.metaKey) {
-        setBulkSelectedElements((prev) => [...prev, elementInBulk]);
-      } else {
-        setBulkSelectedElements([elementInBulk]);
-      }
-      setSelectedElement((prev) => ({
-        ...prev,
-        element: ObjectType.AREA,
-        id: data.id,
-        open: false,
-      }));
-    };
-
-    if (locking) {
-      lockArea();
-    } else {
-      unlockArea();
-    }
-  };
-
   const edit = () => {
-    if (layout.sidebar) {
-      setSelectedElement((prev) => ({
-        ...prev,
-        element: ObjectType.AREA,
-        id: data.id,
-        currentTab: Tab.AREAS,
-        open: true,
-      }));
-      if (selectedElement.currentTab !== Tab.AREAS) return;
-      document
-        .getElementById(`scroll_area_${data.id}`)
-        .scrollIntoView({ behavior: "smooth" });
-    } else {
-      setSelectedElement((prev) => ({
-        ...prev,
-        element: ObjectType.AREA,
-        id: data.id,
-        open: true,
-      }));
-    }
-  };
-
-  const onClickOutSide = () => {
-    if (selectedElement.editFromToolbar) {
-      setSelectedElement((prev) => ({
-        ...prev,
-        editFromToolbar: false,
-      }));
-      return;
-    }
     setSelectedElement((prev) => ({
       ...prev,
-      open: false,
+      element: ObjectType.AREA,
+      id: data.id,
+      open: true,
     }));
-    setSaveState(State.SAVING);
   };
-
-  const areaIsOpen = () =>
-    selectedElement.element === ObjectType.AREA &&
-    selectedElement.id === data.id &&
-    selectedElement.open;
 
   const isSelected = useMemo(() => {
     return (
@@ -219,49 +122,15 @@ export default memo(function Area({
             <div className="text-color select-none overflow-hidden text-ellipsis">
               {data.name}
             </div>
-            {(isHovered || (areaIsOpen() && !layout.sidebar)) && (
-              <ButtonGroup
-                type="tertiary"
+            {isHovered && (
+              <Button
                 size="small"
-                aria-label={t("area_actions")}
-              >
-                <Button
-                  size="small"
-                  type="tertiary"
-                  icon={
-                    data.locked ? (
-                      <IconLock size="small" />
-                    ) : (
-                      <IconUnlock size="small" />
-                    )
-                  }
-                  onClick={lockUnlockArea}
-                  disabled={layout.readOnly}
-                />
-                <Button
-                  size="small"
-                  type="tertiary"
-                  icon={<IconEyeOpened size="small" />}
-                  onClick={() => toggleAreaHidden(data)}
-                  disabled={layout.readOnly}
-                />
-                <Popover
-                  visible={areaIsOpen() && !layout.sidebar}
-                  onClickOutSide={onClickOutSide}
-                  stopPropagation
-                  content={<EditPopoverContent data={data} />}
-                  trigger="custom"
-                  position="rightTop"
-                  showArrow
-                >
-                  <Button
-                    size="small"
-                    type="tertiary"
-                    icon={<IconEdit size="small" />}
-                    onClick={edit}
-                  />
-                </Popover>
-              </ButtonGroup>
+                type="tertiary"
+                aria-label={t("edit")}
+                title={t("edit")}
+                icon={<IconEdit size="small" />}
+                onClick={edit}
+              />
             )}
           </div>
         </div>
@@ -314,98 +183,34 @@ export default memo(function Area({
   );
 });
 
-function EditPopoverContent({ data }) {
-  const [editField, setEditField] = useState({});
-  const { updateArea, deleteArea } = useAreas();
-  const { setUndoStack, setRedoStack } = useUndoRedo();
+export function AreaEditSheet() {
+  const { selectedElement, setSelectedElement } = useSelect();
+  const { areas } = useAreas();
+  const { setSaveState } = useSaveState();
   const { t } = useTranslation();
-  const { layout } = useLayout();
-  const initialColorRef = useRef(data.color);
 
-  const handleColorPick = (color) => {
-    setUndoStack((prev) => {
-      let undoColor = initialColorRef.current;
-      const lastColorChange = prev.findLast(
-        (e) =>
-          e.element === ObjectType.AREA &&
-          e.aid === data.id &&
-          e.action === Action.EDIT &&
-          e.redo?.color,
-      );
-      if (lastColorChange) {
-        undoColor = lastColorChange.redo.color;
-      }
-
-      if (color === undoColor) return prev;
-
-      const newStack = [
-        ...prev,
-        {
-          action: Action.EDIT,
-          element: ObjectType.AREA,
-          aid: data.id,
-          undo: { color: undoColor },
-          redo: { color: color },
-          message: t("edit_area", {
-            areaName: data.name,
-            extra: "[color]",
-          }),
-        },
-      ];
-      return newStack;
-    });
-    setRedoStack([]);
-  };
+  const area =
+    selectedElement.element === ObjectType.AREA && selectedElement.open
+      ? areas.find((a) => a.id === selectedElement.id)
+      : null;
 
   return (
-    <div className="popover-theme">
-      <div className="font-semibold mb-2 ms-1">{t("edit")}</div>
-      <div className="w-[280px] flex items-center mb-2">
-        <Input
-          value={data.name}
-          placeholder={t("name")}
-          className="me-2"
-          readonly={layout.readOnly}
-          onChange={(value) => updateArea(data.id, { name: value })}
-          onFocus={(e) => setEditField({ name: e.target.value })}
-          onBlur={(e) => {
-            if (e.target.value === editField.name) return;
-            setUndoStack((prev) => [
-              ...prev,
-              {
-                action: Action.EDIT,
-                element: ObjectType.AREA,
-                aid: data.id,
-                undo: editField,
-                redo: { name: e.target.value },
-                message: t("edit_area", {
-                  areaName: e.target.value,
-                  extra: "[name]",
-                }),
-              },
-            ]);
-            setRedoStack([]);
-          }}
-        />
-        <ColorPicker
-          usePopover={true}
-          readOnly={layout.readOnly}
-          value={data.color}
-          onChange={(color) => updateArea(data.id, { color })}
-          onColorPick={(color) => handleColorPick(color)}
-        />
+    <SideSheet
+      title={t("edit")}
+      size="small"
+      visible={Boolean(area)}
+      onCancel={() => {
+        setSelectedElement((prev) => ({
+          ...prev,
+          open: false,
+        }));
+        setSaveState(State.SAVING);
+      }}
+      style={{ paddingBottom: "16px" }}
+    >
+      <div className="sidesheet-theme">
+        {area && <AreaProperties data={area} />}
       </div>
-      <Divider />
-      <Button
-        icon={<IconDeleteStroked />}
-        type="danger"
-        theme="borderless"
-        block
-        onClick={() => deleteArea(data.id, true)}
-        disabled={layout.readOnly}
-      >
-        {t("delete")}
-      </Button>
-    </div>
+    </SideSheet>
   );
 }

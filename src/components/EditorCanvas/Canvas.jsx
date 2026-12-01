@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Slot } from "../../context/ExtensionsContext";
 import {
   Action,
@@ -10,13 +11,18 @@ import {
   gridCircleRadius,
   minAreaSize,
   defaultRelationshipColor,
+  RelationshipKind,
+  classRelationshipKinds,
+  relationshipKindLabels,
+  tableBorderColor,
+  tableHeaderHeight,
 } from "../../data/constants";
 import { Toast } from "@douyinfe/semi-ui";
-import Table, { TableEditSheet } from "./Table";
+import Table from "./Table";
 import View from "./View";
-import Area from "./Area";
+import Area, { AreaEditSheet } from "./Area";
 import Relationship, { RelationshipEditSheet } from "./Relationship";
-import Note from "./Note";
+import Note, { NoteEditSheet } from "./Note";
 import {
   useCanvas,
   useSettings,
@@ -37,6 +43,7 @@ import { useEventListener } from "usehooks-ts";
 import {
   areFieldsCompatible,
   getRelatedFieldKeysByTable,
+  getTableWidth,
 } from "../../utils/utils";
 import {
   getViewHeight,
@@ -48,6 +55,7 @@ import {
   getRectFromEndpoints,
   isInsideRect,
 } from "../../utils/rect";
+import { routeAllRelationships } from "../../utils/relationshipRouting";
 import { State, noteWidth } from "../../data/constants";
 import { nanoid } from "nanoid";
 
@@ -72,8 +80,14 @@ export default function Canvas() {
     pointer,
   } = canvasContextValue;
 
-  const { tables, updateTables, relationships, addRelationship, database } =
-    useDiagram();
+  const {
+    tables,
+    updateTables,
+    relationships,
+    addRelationship,
+    updateRelationship,
+    database,
+  } = useDiagram();
   const { setSaveState } = useSaveState();
   const { areas, updateArea } = useAreas();
   const { views, updateView } = useViews();
@@ -131,6 +145,11 @@ export default function Canvas() {
     tableId: null,
     fieldId: null,
   });
+  const [classKindPicker, setClassKindPicker] = useState(null);
+  // Click-to-connect mode started from a table's context menu.
+  const [classLink, setClassLink] = useState(null);
+  const classLinkRef = useRef(null);
+  const classLinkDropRef = useRef(false);
   const [panning, setPanning] = useState({
     isPanning: false,
     panStart: { x: 0, y: 0 },
@@ -155,10 +174,6 @@ export default function Canvas() {
   const elementPointerDownRef = useRef(null);
   const carriedTablesRef = useRef([]);
   const carriedNotesRef = useRef([]);
-  const handleElementPointerDown = useCallback((element, type) => {
-    elementPointerDownRef.current = { element, type };
-  }, []);
-
   const tablesById = useMemo(
     () => new Map(tables.map((table) => [table.id, table])),
     [tables],
@@ -167,6 +182,73 @@ export default function Canvas() {
   const notesById = useMemo(
     () => new Map(notes.map((note) => [note.id, note])),
     [notes],
+  );
+
+  const createClassRelation = useCallback(
+    (startTableId, endTableId, kind) => {
+      if (startTableId === endTableId) return null;
+      const startTable = tablesById.get(startTableId);
+      const endTable = tablesById.get(endTableId);
+      if (!startTable || !endTable) return null;
+      const relationship = {
+        id: nanoid(),
+        name: `${kind}_${startTable.name}_${endTable.name}`,
+        kind,
+        startTableId,
+        endTableId,
+        cardinality: Cardinality.ONE_TO_ONE,
+        fields: [],
+        startLabel: "",
+        endLabel: "",
+        updateConstraint: Constraint.NONE,
+        deleteConstraint: Constraint.NONE,
+        color: tableBorderColor,
+      };
+      addRelationship(relationship);
+      setSelectedElement((prev) => ({
+        ...prev,
+        element: ObjectType.RELATIONSHIP,
+        id: relationship.id,
+        open: false,
+      }));
+      return relationship;
+    },
+    [tablesById, addRelationship, setSelectedElement],
+  );
+
+  const endClassLink = useCallback(() => {
+    classLinkRef.current = null;
+    setClassLink(null);
+    pointer.setStyle("default");
+  }, [pointer]);
+
+  const beginClassLink = useCallback(
+    (tableId, kind) => {
+      if (!kind) return;
+      classLinkRef.current = { tableId, kind };
+      setClassLink({ tableId, kind, x: null, y: null });
+      setLinking(false);
+      pointer.setStyle("crosshair");
+    },
+    [pointer],
+  );
+
+  // A table click completes a pending class relation; anything else only arms
+  // the mode, so the next table click does the work.
+  const handleElementPointerDown = useCallback(
+    (element, type, fieldId) => {
+      const pending = classLinkRef.current;
+      if (pending) {
+        if (element?.id !== pending.tableId) {
+          createClassRelation(pending.tableId, element.id, pending.kind);
+        }
+        classLinkDropRef.current = true;
+        endClassLink();
+        return;
+      }
+      elementPointerDownRef.current = { element, type, fieldId };
+    },
+    [createClassRelation, endClassLink],
   );
 
   const relatedFieldKeysRef = useRef(new Map());
@@ -182,6 +264,20 @@ export default function Canvas() {
     relatedFieldKeysRef.current = next;
     return next;
   }, [relationships]);
+
+  // Relationship lines are routed together so edges that converge on the same
+  // field get parallel lanes, and so foreign-key and class connectors never
+  // share a run, instead of drawing over each other.
+  const relationshipRoutes = useMemo(
+    () =>
+      routeAllRelationships({
+        tables,
+        relationships,
+        relatedFieldKeysByTable,
+        showComments: settings.showComments,
+      }),
+    [tables, relationships, relatedFieldKeysByTable, settings.showComments],
+  );
 
   const selectedTableIds = useMemo(() => {
     const ids = new Set(
@@ -240,7 +336,7 @@ export default function Canvas() {
     };
 
     tables.forEach((table) => {
-      if (table.locked || areaHiddenTableIds.has(table.id)) return;
+      if (areaHiddenTableIds.has(table.id)) return;
 
       const element = {
         id: table.id,
@@ -254,8 +350,6 @@ export default function Canvas() {
     });
 
     views.forEach((view) => {
-      if (view.locked) return;
-
       const element = {
         id: view.id,
         type: ObjectType.VIEW,
@@ -278,7 +372,7 @@ export default function Canvas() {
     });
 
     areas.forEach((area) => {
-      if (area.locked || area.hidden) return;
+      if (area.hidden) return;
 
       const element = {
         id: area.id,
@@ -298,8 +392,6 @@ export default function Canvas() {
     });
 
     notes.forEach((note) => {
-      if (note.locked) return;
-
       const element = {
         id: note.id,
         type: ObjectType.NOTE,
@@ -324,26 +416,19 @@ export default function Canvas() {
     }
   };
 
-  const handlePointerDownOnElement = (e, { element, type }) => {
+  const handlePointerDownOnElement = (e, { element, type, fieldId }) => {
     if (selectedElement.open && !layout.sidebar) return;
 
     if (!e.isPrimary) return;
 
-    if (!element.locked || !(e.ctrlKey || e.metaKey)) {
-      setSelectedElement((prev) => ({
-        ...prev,
-        element: type,
-        id: element.id,
-        open: false,
-      }));
-    }
-
-    if (element.locked) {
-      if (!(e.ctrlKey || e.metaKey)) {
-        setBulkSelectedElements([]);
-      }
-      return;
-    }
+    setSelectedElement((prev) => ({
+      ...prev,
+      element: type,
+      id: element.id,
+      // a click on a table row also selects that field, so ⌘D can target it
+      fid: type === ObjectType.TABLE ? fieldId : undefined,
+      open: false,
+    }));
 
     setBulkSelectRect((prev) => ({
       ...prev,
@@ -404,7 +489,6 @@ export default function Canvas() {
         : tables
             .filter(
               (table) =>
-                !table.locked &&
                 !draggedTableIds.has(table.id) &&
                 draggedAreaIds.has(resolveAreaId(table, areas)),
             )
@@ -419,7 +503,6 @@ export default function Canvas() {
         : notes
             .filter(
               (note) =>
-                !note.locked &&
                 !draggedNoteIds.has(note.id) &&
                 draggedAreaIds.has(resolveNoteAreaId(note, areas)),
             )
@@ -473,6 +556,19 @@ export default function Canvas() {
     }
 
     if (layout.readOnly) return;
+
+    if (classLinkRef.current) {
+      setClassLink((prev) =>
+        prev
+          ? {
+              ...prev,
+              x: pointer.spaces.diagram.x,
+              y: pointer.spaces.diagram.y,
+            }
+          : prev,
+      );
+      return;
+    }
 
     if (linking) {
       setLinkingLine({
@@ -630,13 +726,25 @@ export default function Canvas() {
     const isMouseMiddleButton = e.button === 1;
     const isMouseRightButton = e.button === 2;
 
+    // A table target was already consumed by handleElementPointerDown; a click
+    // on empty canvas cancels the pending class relation instead of selecting.
+    if (classLinkDropRef.current) {
+      classLinkDropRef.current = false;
+      return;
+    }
+
+    if (classLinkRef.current) {
+      if (isMouseLeftButton) endClassLink();
+      return;
+    }
+
     if (isMouseLeftButton) {
       setBulkSelectRect({
         x1: pointer.spaces.diagram.x,
         y1: pointer.spaces.diagram.y,
         x2: pointer.spaces.diagram.x,
         y2: pointer.spaces.diagram.y,
-        show: elementPointerDown === null || !elementPointerDown.element.locked,
+        show: true,
         ctrlKey: e.ctrlKey,
         metaKey: e.metaKey,
       });
@@ -817,7 +925,7 @@ export default function Canvas() {
     setPanning((old) => ({ ...old, isPanning: false }));
     pointer.setStyle("default");
 
-    if (linking) handleLinking();
+    if (linking) handleLinking(e);
     setLinking(false);
 
     if (areaResize.id !== -1 && didResize(areaResize.id)) {
@@ -937,8 +1045,28 @@ export default function Canvas() {
     return Cardinality.ONE_TO_ONE;
   };
 
-  const handleLinking = () => {
+  const handleLinking = (pointerEvent) => {
     if (hoveredTable.tableId === null) return;
+    if (hoveredTable.tableId === linkingLine.startTableId) return;
+
+    // A linking line started from the table header has no column, so the drop
+    // creates a class relationship between the two cards instead of a foreign
+    // key between two fields.
+    if (linkingLine.startFieldId === null) {
+      const relationship = createClassRelation(
+        linkingLine.startTableId,
+        hoveredTable.tableId,
+        RelationshipKind.AGGREGATION,
+      );
+      if (!relationship) return;
+      setClassKindPicker({
+        id: relationship.id,
+        x: pointerEvent?.clientX ?? 0,
+        y: pointerEvent?.clientY ?? 0,
+      });
+      return;
+    }
+
     if (hoveredTable.fieldId === null) return;
 
     const { fields: startTableFields, name: startTableName } = tables.find(
@@ -987,6 +1115,43 @@ export default function Canvas() {
     delete newRelationship.endY;
     addRelationship(newRelationship);
   };
+
+  const applyClassKind = (id, kind) => {
+    const current = relationships.find((r) => r.id === id);
+    setClassKindPicker(null);
+    if (!current || current.kind === kind) return;
+    setUndoStack((prev) => [
+      ...prev,
+      {
+        action: Action.EDIT,
+        element: ObjectType.RELATIONSHIP,
+        rid: id,
+        undo: { kind: current.kind },
+        redo: { kind },
+        message: t("edit_relationship", {
+          refName: current.name,
+          extra: "[kind]",
+        }),
+      },
+    ]);
+    setRedoStack([]);
+    updateRelationship(id, { kind });
+  };
+
+  useEventListener("keydown", (e) => {
+    if (e.key === "Escape" && classLinkRef.current) {
+      endClassLink();
+    }
+  });
+
+  const classLinkLine = useMemo(() => {
+    if (!classLink || classLink.x === null) return null;
+    const table = tablesById.get(classLink.tableId);
+    if (!table) return null;
+    const x = table.x + getTableWidth(table);
+    const y = table.y + tableHeaderHeight / 2;
+    return `M ${x} ${y} L ${classLink.x} ${classLink.y}`;
+  }, [classLink, tablesById]);
 
   useEventListener(
     "wheel",
@@ -1109,6 +1274,7 @@ export default function Canvas() {
                   e.startTableId,
                 )}
                 endRelatedFieldKeys={relatedFieldKeysByTable.get(e.endTableId)}
+                route={relationshipRoutes.get(e.id)}
               />
             ),
           )}
@@ -1118,11 +1284,11 @@ export default function Canvas() {
                 key={table.id}
                 tableData={table}
                 isSelected={selectedTableIds.has(table.id)}
-                database={database}
                 relatedFieldKeys={relatedFieldKeysByTable.get(table.id)}
                 setHoveredTable={setHoveredTable}
                 handleGripField={handleGripField}
                 setLinkingLine={setLinkingLine}
+                onStartClassLink={beginClassLink}
                 onPointerDown={handleElementPointerDown}
               />
             ),
@@ -1134,9 +1300,13 @@ export default function Canvas() {
               onPointerDown={handleElementPointerDown}
             />
           ))}
-          {linking && (
+          {(linking || classLinkLine) && (
             <path
-              d={`M ${linkingLine.startX} ${linkingLine.startY} L ${linkingLine.endX} ${linkingLine.endY}`}
+              d={
+                linking
+                  ? `M ${linkingLine.startX} ${linkingLine.startY} L ${linkingLine.endX} ${linkingLine.endY}`
+                  : classLinkLine
+              }
               stroke="red"
               strokeDasharray="8,8"
               className="pointer-events-none touch-none"
@@ -1161,8 +1331,38 @@ export default function Canvas() {
           )}
         </svg>
       </div>
-      <TableEditSheet />
+      <AreaEditSheet />
       <RelationshipEditSheet />
+      <NoteEditSheet />
+      {classKindPicker &&
+        createPortal(
+          <div
+            className="fixed inset-0"
+            style={{ zIndex: 1000 }}
+            onPointerDown={() => setClassKindPicker(null)}
+          >
+            <div
+              className="absolute popover-theme border border-color rounded-md shadow-lg py-1 w-52"
+              style={{ left: classKindPicker.x, top: classKindPicker.y }}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <div className="px-3 py-1 text-xs font-semibold opacity-70">
+                {t("relationship_kind")}
+              </div>
+              {classRelationshipKinds.map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className="w-full px-3 py-1.5 text-left hover-1"
+                  onClick={() => applyClassKind(classKindPicker.id, kind)}
+                >
+                  {relationshipKindLabels[kind]}
+                </button>
+              ))}
+            </div>
+          </div>,
+          document.body,
+        )}
       {settings.showDebugCoordinates && (
         <div className="fixed flex flex-col flex-wrap gap-6 bg-[rgba(var(--semi-grey-1),var(--tw-bg-opacity))]/40 border border-color bottom-4 right-4 p-4 rounded-xl backdrop-blur-xs pointer-events-none select-none">
           <table className="table-auto grow">

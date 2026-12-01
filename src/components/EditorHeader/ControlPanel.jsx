@@ -10,12 +10,10 @@ import {
   IconUndo,
   IconRedo,
   IconEdit,
-  IconShareStroked,
 } from "@douyinfe/semi-icons";
 import { Link, useMatch, useParams } from "react-router-dom";
 import icon from "../../assets/icon_dark_64.png";
 import {
-  Button,
   Divider,
   Dropdown,
   InputNumber,
@@ -37,11 +35,7 @@ import {
   jsonToSQLServer,
   jsonToOracleSQL,
 } from "../../utils/exportSQL/generic";
-import {
-  chooseWorkspace,
-  deleteWorkspaceDiagram,
-  isTauri,
-} from "../../utils/workspace";
+import { deleteWorkspaceDiagram } from "../../utils/workspace";
 import {
   ObjectType,
   Action,
@@ -1207,17 +1201,6 @@ export default function ControlPanel({
   const open = () => setModal(MODAL.OPEN);
   const saveDiagramAs = () => setModal(MODAL.SAVEAS);
 
-  const changeWorkspace = async () => {
-    try {
-      const next = await chooseWorkspace();
-      if (!next?.workspace) return;
-      await db.delete();
-      window.location.reload();
-    } catch (error) {
-      Toast.error(error?.error || error?.message || String(error));
-    }
-  };
-
   const saveAsCopy = async (newTitle) => {
     const newId = uuidv4();
     const diagramData = {
@@ -1288,8 +1271,10 @@ export default function ControlPanel({
   const fullscreen = useFullscreen();
 
   useEffect(() => {
+    // The side panel was removed from this fork, so the editor always runs in
+    // the "no sidebar" layout and edit drawers are used instead.
     if (!fullscreen)
-      setLayout((p) => ({ ...p, header: true, sidebar: true, toolbar: true }));
+      setLayout((p) => ({ ...p, header: true, sidebar: false, toolbar: true }));
   }, [fullscreen, setLayout]);
 
   const menu = {
@@ -2089,7 +2074,9 @@ export default function ControlPanel({
   useHotkeys("mod+c", copy, CLIPBOARD_HOTKEY);
   useHotkeys("mod+v", paste, EDITOR_HOTKEY);
   useHotkeys("mod+x", cut, CLIPBOARD_HOTKEY);
-  useHotkeys("delete", del, EDITOR_HOTKEY);
+  // macOS keyboards send "Backspace" for the key labelled delete, so both
+  // names have to be bound for the delete shortcut to work on every platform.
+  useHotkeys("delete, backspace", del, EDITOR_HOTKEY);
   useHotkeys("mod+shift+g", viewGrid, EDITOR_HOTKEY);
   useHotkeys("mod+up", zoomIn, EDITOR_HOTKEY);
   useHotkeys("mod+down", zoomOut, EDITOR_HOTKEY);
@@ -2117,28 +2104,6 @@ export default function ControlPanel({
             {header()}
             <div className="flex items-center gap-2 me-7">
               <Slot name="header-actions-start" />
-              {!isTemplate && isTauri() && (
-                <Button
-                  className="!text-base !rounded-md"
-                  size="default"
-                  icon={<i className="fa-solid fa-folder-open" />}
-                  onClick={changeWorkspace}
-                  title="Switch workspace folder"
-                >
-                  Workspace
-                </Button>
-              )}
-              {!isTemplate && (
-                <Button
-                  type="primary"
-                  className="!text-base !pe-6 !ps-5 !py-[18px] !rounded-md"
-                  size="default"
-                  icon={<IconShareStroked />}
-                  onClick={() => setModal(MODAL.SHARE)}
-                >
-                  {t("share")}
-                </Button>
-              )}
               <Slot name="header-actions-end" />
             </div>
           </div>

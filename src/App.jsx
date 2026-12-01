@@ -6,8 +6,11 @@ import Templates from "./pages/Templates";
 import SettingsContextProvider from "./context/SettingsContext";
 import NotFound from "./pages/NotFound";
 import MigrationBanner, { isLegacyHost } from "./components/MigrationBanner";
+import useUiZoom from "./hooks/useUiZoom";
 
 export default function App() {
+  useUiZoom();
+
   const routes = (
     <Routes>
       <Route path="/" element={<Editor />} />

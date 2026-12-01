@@ -12,7 +12,6 @@ import ControlPanel from "./EditorHeader/ControlPanel";
 import ExtensionsContext, { Slot } from "../context/ExtensionsContext";
 import Canvas from "./EditorCanvas/Canvas";
 import { CanvasContextProvider } from "../context/CanvasContext";
-import SidePanel from "./EditorSidePanel/SidePanel";
 import { DB, State } from "../data/constants";
 import { db } from "../data/db";
 import {
@@ -31,7 +30,7 @@ import {
 } from "../hooks";
 import FloatingControls from "./FloatingControls";
 import StartModal from "./StartModal";
-import { Button, Modal } from "@douyinfe/semi-ui";
+import { Button, Modal, Toast } from "@douyinfe/semi-ui";
 import { IconAlertTriangle } from "@douyinfe/semi-icons";
 import { useTranslation } from "react-i18next";
 import { databases } from "../data/databases";
@@ -52,16 +51,12 @@ export const IdContext = createContext({
   setVersion: () => {},
 });
 
-const SIDEPANEL_MIN_WIDTH = 374;
-
 export default function WorkSpace({ forcedDiagramId } = {}) {
   const [gistId, setGistId] = useState("");
   const [version, setVersion] = useState("");
   const [loadedFromGistId, setLoadedFromGistId] = useState("");
   const [title, setTitle] = useState("Untitled Diagram");
-  const [resize, setResize] = useState(false);
   const [toolbarContainer, setToolbarContainer] = useState(null);
-  const [width, setWidth] = useState(SIDEPANEL_MIN_WIDTH);
   const [lastSaved, setLastSaved] = useState("");
   const [showSelectDbModal, setShowSelectDbModal] = useState(false);
   const [showRestoreModal, setShowRestoreModal] = useState(false);
@@ -73,6 +68,7 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
     useState(readDismissedBanners);
   const pendingNewIdRef = useRef(null);
   const loadedIdRef = useRef(null);
+  const diskSaveErrorRef = useRef(false);
   const { layout, setLayout } = useLayout();
   const { settings } = useSettings();
   const { types, setTypes } = useTypes();
@@ -106,12 +102,6 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
   const extensions = useMemo(() => extensionValues ?? {}, [extensionValues]);
   const cloudOnly = typeof extensions.cloudSave === "function";
   const cloudLoad = extensions.cloudLoad;
-
-  const handleResize = (e) => {
-    if (!resize) return;
-    const w = isRtl(i18n.language) ? window.innerWidth - e.clientX : e.clientX;
-    if (w > SIDEPANEL_MIN_WIDTH) setWidth(w);
-  };
 
   const buildCloudPayload = useCallback(
     (targetId) => ({
@@ -202,8 +192,7 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
         })
         .then(() => {
           navigate(`/editor/diagrams/${diagramId}`, { replace: true });
-          setSaveState(State.SAVED);
-          setLastSaved(new Date().toLocaleString());
+          setSaveState(diskSaveErrorRef.current ? State.ERROR : State.SAVED);
         });
     } else {
       await db.diagrams
@@ -227,8 +216,7 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
           ...(databases[database].hasTypes && { types: types }),
         })
         .then(() => {
-          setSaveState(State.SAVED);
-          setLastSaved(new Date().toLocaleString());
+          setSaveState(diskSaveErrorRef.current ? State.ERROR : State.SAVED);
         });
     }
   }, [
@@ -266,11 +254,21 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
     const timer = window.setTimeout(() => {
       const diagram = buildCloudPayload(loadedDiagramId);
       persistDiagram(diagram)
-        .then(() => setLastSaved(new Date().toLocaleString()))
-        .catch((error) =>
-          console.warn("local workspace autosave failed:", error),
-        );
-    }, 700);
+        .then(() => {
+          diskSaveErrorRef.current = false;
+          setLastSaved(new Date().toLocaleString());
+          setSaveState(State.SAVED);
+        })
+        .catch((error) => {
+          const message = error?.error || error?.message || String(error);
+          if (!diskSaveErrorRef.current) {
+            Toast.error(`Local file save failed: ${message}`);
+          }
+          diskSaveErrorRef.current = true;
+          setSaveState(State.ERROR);
+          console.warn("local workspace autosave failed:", error);
+        });
+    }, 300);
 
     return () => window.clearTimeout(timer);
   }, [
@@ -280,6 +278,38 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
     cloudOnly,
     diagramSource,
     setLastSaved,
+    setSaveState,
+  ]);
+
+  // A debounce can lose the last edit if the window closes immediately after
+  // it. Flush the current diagram whenever the app is hidden or unloaded.
+  useEffect(() => {
+    if (!loadedDiagramId || loadedDiagramId === "blank" || isTemplate) return;
+    if (cloudOnly && diagramSource !== "local") return;
+
+    const flush = () => {
+      persistDiagram(buildCloudPayload(loadedDiagramId)).catch((error) =>
+        console.warn("local workspace flush failed:", error),
+      );
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("beforeunload", flush);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("beforeunload", flush);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [
+    buildCloudPayload,
+    loadedDiagramId,
+    isTemplate,
+    cloudOnly,
+    diagramSource,
   ]);
 
   const moveToCloud = useCallback(async () => {
@@ -591,9 +621,6 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
       </IdContext.Provider>
       <div
         className="flex h-full overflow-y-auto"
-        onPointerUp={(e) => e.isPrimary && setResize(false)}
-        onPointerLeave={(e) => e.isPrimary && setResize(false)}
-        onPointerMove={(e) => e.isPrimary && handleResize(e)}
         onPointerDown={(e) => {
           // Required for onPointerLeave to trigger when a touch pointer leaves
           // https://stackoverflow.com/a/70976017/1137077
@@ -601,9 +628,6 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
         }}
         style={isRtl(i18n.language) ? { direction: "rtl" } : {}}
       >
-        {layout.sidebar && (
-          <SidePanel resize={resize} setResize={setResize} width={width} />
-        )}
         <div className="relative flex-1 min-w-0 h-full overflow-hidden">
           <CanvasContextProvider className="h-full w-full">
             <Canvas saveState={saveState} setSaveState={setSaveState} />
