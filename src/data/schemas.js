@@ -100,6 +100,7 @@ export const noteSchema = {
   type: "object",
   properties: {
     id: { type: "integer" },
+    areaId: { type: ["integer", "string", "null"] },
     x: { type: "number" },
     y: { type: "number" },
     title: { type: "string" },

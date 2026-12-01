@@ -77,7 +77,7 @@ export default function Canvas() {
   const { setSaveState } = useSaveState();
   const { areas, updateArea } = useAreas();
   const { views, updateView } = useViews();
-  const { notes, updateNote } = useNotes();
+  const { notes, updateNote, updateNotes } = useNotes();
   const { layout } = useLayout();
   const { settings } = useSettings();
   const { setUndoStack, setRedoStack } = useUndoRedo();
@@ -154,6 +154,7 @@ export default function Canvas() {
   });
   const elementPointerDownRef = useRef(null);
   const carriedTablesRef = useRef([]);
+  const carriedNotesRef = useRef([]);
   const handleElementPointerDown = useCallback((element, type) => {
     elementPointerDownRef.current = { element, type };
   }, []);
@@ -161,6 +162,11 @@ export default function Canvas() {
   const tablesById = useMemo(
     () => new Map(tables.map((table) => [table.id, table])),
     [tables],
+  );
+
+  const notesById = useMemo(
+    () => new Map(notes.map((note) => [note.id, note])),
+    [notes],
   );
 
   const relatedFieldKeysRef = useRef(new Map());
@@ -189,8 +195,13 @@ export default function Canvas() {
     return ids;
   }, [bulkSelectedElements, selectedElement.element, selectedElement.id]);
 
-  const { getTableRect, resolveAreaId, persistInferredAreaIds } =
-    useAreaMembership();
+  const {
+    getTableRect,
+    resolveAreaId,
+    getNoteRect,
+    resolveNoteAreaId,
+    persistInferredAreaIds,
+  } = useAreaMembership();
 
   const { areaHiddenTableIds, tableCountByArea } = useMemo(() => {
     const hiddenAreaIds = new Set(
@@ -384,6 +395,9 @@ export default function Canvas() {
     const draggedTableIds = new Set(
       dragSet.filter((el) => el.type === ObjectType.TABLE).map((el) => el.id),
     );
+    const draggedNoteIds = new Set(
+      dragSet.filter((el) => el.type === ObjectType.NOTE).map((el) => el.id),
+    );
     carriedTablesRef.current =
       draggedAreaIds.size === 0
         ? []
@@ -398,6 +412,21 @@ export default function Canvas() {
               id: table.id,
               initialCoords: { x: table.x, y: table.y },
               currentCoords: { x: table.x, y: table.y },
+            }));
+    carriedNotesRef.current =
+      draggedAreaIds.size === 0
+        ? []
+        : notes
+            .filter(
+              (note) =>
+                !note.locked &&
+                !draggedNoteIds.has(note.id) &&
+                draggedAreaIds.has(resolveNoteAreaId(note, areas)),
+            )
+            .map((note) => ({
+              id: note.id,
+              initialCoords: { x: note.x, y: note.y },
+              currentCoords: { x: note.x, y: note.y },
             }));
     if (draggedAreaIds.size > 0) persistInferredAreaIds(areas);
     setDragging({
@@ -470,6 +499,7 @@ export default function Canvas() {
 
       const newBulkSelectedElements = [];
       const tableUpdates = new Map();
+      const noteUpdates = new Map();
       bulkSelectedElements.forEach((el) => {
         const elementFinalCoords = {
           x: el.currentCoords.x + deltaX,
@@ -493,15 +523,27 @@ export default function Canvas() {
         });
       });
 
+      // Tables and notes that belong to a dragged area travel with it, even
+      // though they are not part of the pointer's selection.
+      const carriedDeltaX = mainElementFinalX - initialCoords.x;
+      const carriedDeltaY = mainElementFinalY - initialCoords.y;
       carriedTablesRef.current.forEach((carried) => {
         carried.currentCoords = {
-          x: carried.initialCoords.x + mainElementFinalX - initialCoords.x,
-          y: carried.initialCoords.y + mainElementFinalY - initialCoords.y,
+          x: carried.initialCoords.x + carriedDeltaX,
+          y: carried.initialCoords.y + carriedDeltaY,
         };
         tableUpdates.set(carried.id, carried.currentCoords);
       });
+      carriedNotesRef.current.forEach((carried) => {
+        carried.currentCoords = {
+          x: carried.initialCoords.x + carriedDeltaX,
+          y: carried.initialCoords.y + carriedDeltaY,
+        };
+        noteUpdates.set(carried.id, carried.currentCoords);
+      });
 
       if (tableUpdates.size > 0) updateTables(tableUpdates);
+      if (noteUpdates.size > 0) updateNotes(noteUpdates);
       setBulkSelectedElements(newBulkSelectedElements);
       return;
     }
@@ -684,6 +726,26 @@ export default function Canvas() {
         );
       }
 
+      // A note dropped into an area joins it, exactly like a table.
+      const noteChanges = new Map();
+      bulkSelectedElements.forEach((el) => {
+        if (el.type !== ObjectType.NOTE) return;
+        const note = notesById.get(el.id);
+        const before = resolveNoteAreaId(note, areasBefore, el.initialCoords);
+        if (movedAreaIds.has(before)) return;
+        const after =
+          findContainingArea(getNoteRect(note, el.currentCoords), areasAfter)
+            ?.id ?? null;
+        if (after !== before) noteChanges.set(el.id, { before, after });
+      });
+      if (noteChanges.size > 0) {
+        updateNotes(
+          new Map(
+            [...noteChanges].map(([id, { after }]) => [id, { areaId: after }]),
+          ),
+        );
+      }
+
       setUndoStack((prev) => [
         ...prev,
         {
@@ -693,7 +755,11 @@ export default function Canvas() {
           elements: [
             ...bulkSelectedElements.map((el) => {
               const change =
-                el.type === ObjectType.TABLE && areaChanges.get(el.id);
+                el.type === ObjectType.TABLE
+                  ? areaChanges.get(el.id)
+                  : el.type === ObjectType.NOTE
+                    ? noteChanges.get(el.id)
+                    : null;
               return {
                 id: el.id,
                 type: el.type,
@@ -708,6 +774,12 @@ export default function Canvas() {
             ...carriedTablesRef.current.map((carried) => ({
               id: carried.id,
               type: ObjectType.TABLE,
+              undo: carried.initialCoords,
+              redo: carried.currentCoords,
+            })),
+            ...carriedNotesRef.current.map((carried) => ({
+              id: carried.id,
+              type: ObjectType.NOTE,
               undo: carried.initialCoords,
               redo: carried.currentCoords,
             })),
@@ -736,6 +808,7 @@ export default function Canvas() {
     }
     setDragging(notDragging);
     carriedTablesRef.current = [];
+    carriedNotesRef.current = [];
 
     if (panning.isPanning && didPan()) {
       setSaveState(State.SAVING);
@@ -773,6 +846,28 @@ export default function Canvas() {
           ),
         );
       }
+
+      const noteChanges = new Map();
+      notes.forEach((note) => {
+        const before = resolveNoteAreaId(note, areasBefore);
+        if (before !== resizedArea.id && before !== null) return;
+        const rect = getNoteRect(note);
+        const stillInside =
+          before === resizedArea.id &&
+          findContainingArea(rect, [resizedArea]) !== null;
+        const after = stillInside
+          ? resizedArea.id
+          : findContainingArea(rect, areas)?.id ?? null;
+        if (after !== before) noteChanges.set(note.id, { before, after });
+      });
+      if (noteChanges.size > 0) {
+        updateNotes(
+          new Map(
+            [...noteChanges].map(([id, { after }]) => [id, { areaId: after }]),
+          ),
+        );
+      }
+
       const { x, y, width, height } = resizedArea;
       setUndoStack((prev) => [
         ...prev,
@@ -794,6 +889,12 @@ export default function Canvas() {
             ...[...areaChanges].map(([id, { before, after }]) => ({
               id,
               type: ObjectType.TABLE,
+              undo: { areaId: before },
+              redo: { areaId: after },
+            })),
+            ...[...noteChanges].map(([id, { before, after }]) => ({
+              id,
+              type: ObjectType.NOTE,
               undo: { areaId: before },
               redo: { areaId: after },
             })),

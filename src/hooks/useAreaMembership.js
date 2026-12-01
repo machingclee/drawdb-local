@@ -1,6 +1,6 @@
 import { useContext, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Action, ObjectType } from "../data/constants";
+import { Action, ObjectType, noteWidth } from "../data/constants";
 import { DiagramActionsContext } from "../context/DiagramContext";
 import { UndoRedoActionsContext } from "../context/UndoRedoContext";
 import {
@@ -10,6 +10,7 @@ import {
 } from "../utils/utils";
 import { findContainingArea } from "../utils/rect";
 import useAreas from "./useAreas";
+import useNotes from "./useNotes";
 import useSettings from "./useSettings";
 
 export default function useAreaMembership() {
@@ -17,6 +18,7 @@ export default function useAreaMembership() {
   const { getTables, getRelationships, updateTables } = useContext(
     DiagramActionsContext,
   );
+  const { notes, updateNotes } = useNotes();
   const { areas, updateArea } = useAreas();
   const { settings } = useSettings();
   const { setUndoStack, setRedoStack } = useContext(UndoRedoActionsContext);
@@ -49,6 +51,18 @@ export default function useAreaMembership() {
       ? table.areaId
       : findContainingArea(getTableRect(table, coords), areaList)?.id ?? null;
 
+  const getNoteRect = (note, { x, y } = note) => ({
+    x,
+    y,
+    width: note.width ?? noteWidth,
+    height: note.height,
+  });
+
+  const resolveNoteAreaId = (note, areaList = areas, coords = note) =>
+    note.areaId !== undefined
+      ? note.areaId
+      : findContainingArea(getNoteRect(note, coords), areaList)?.id ?? null;
+
   const persistInferredAreaIds = (areaList = areas) => {
     const inferred = new Map();
     getTables().forEach((table) => {
@@ -57,6 +71,16 @@ export default function useAreaMembership() {
       }
     });
     if (inferred.size > 0) updateTables(inferred);
+
+    const inferredNotes = new Map();
+    notes.forEach((note) => {
+      if (note.areaId === undefined) {
+        inferredNotes.set(note.id, {
+          areaId: resolveNoteAreaId(note, areaList),
+        });
+      }
+    });
+    if (inferredNotes.size > 0) updateNotes(inferredNotes);
   };
 
   const toggleAreaHidden = (area) => {
@@ -79,6 +103,8 @@ export default function useAreaMembership() {
   return {
     getTableRect,
     resolveAreaId,
+    getNoteRect,
+    resolveNoteAreaId,
     persistInferredAreaIds,
     toggleAreaHidden,
   };

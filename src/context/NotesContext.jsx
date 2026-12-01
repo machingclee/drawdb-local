@@ -128,12 +128,38 @@ export default function NotesContextProvider({ children }) {
     [emitDelta],
   );
 
+  const updateNotes = useCallback(
+    (updatesById) => {
+      if (updatesById.size === 0) return;
+      setNotes((prev) =>
+        prev.map((note) =>
+          updatesById.has(note.id)
+            ? { ...note, ...updatesById.get(note.id) }
+            : note,
+        ),
+      );
+      if (shouldEmit()) {
+        updatesById.forEach((values, id) => {
+          emitDelta({
+            target: "note",
+            action: "update",
+            entityId: id,
+            data: [id, values],
+          });
+        });
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [emitDelta],
+  );
+
   return (
     <NotesContext.Provider
       value={{
         notes,
         setNotes,
         updateNote,
+        updateNotes,
         addNote,
         deleteNote,
         notesCount: notes.length,

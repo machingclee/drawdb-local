@@ -116,6 +116,7 @@ The workspace path is remembered per executable in the app config directory. Del
 - Added `src-tauri/` (Tauri 2 + a minimal Rust JSON workspace backend).
 - Added `src/utils/workspace.js` and `src/components/WorkspaceGate.jsx`.
 - Added first-run folder selection, disk hydration, debounced autosave, disk deletion, and workspace switching.
+- Subject areas own their contents: a table or note whose centre sits inside an area joins it (`areaId`), and dragging the area carries every member along. Members are re-evaluated on drop and on area resize, so moving an item in or out updates its membership. Undo restores the whole group in one step.
 - Removed the Express-style backend completely; the app has no HTTP server.
 - Vendored Bootstrap Icons and Font Awesome locally so the desktop app works offline.
 - Changed the root route to the editor and removed the landing page/analytics from the startup path.
