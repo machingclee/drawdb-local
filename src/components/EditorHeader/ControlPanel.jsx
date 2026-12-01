@@ -77,12 +77,7 @@ import {
 } from "../../hooks";
 import { enterFullscreen, exitFullscreen } from "../../utils/fullscreen";
 import { dataURItoBlob } from "../../utils/utils";
-import {
-  IconAddArea,
-  IconAddNote,
-  IconAddTable,
-  IconAddView,
-} from "../../icons";
+import { IconAddArea, IconAddNote, IconAddTable } from "../../icons";
 import LayoutDropdown from "./LayoutDropdown";
 import Sidesheet from "./SideSheet/Sidesheet";
 import Modal from "./Modal/Modal";
@@ -2274,15 +2269,6 @@ export default function ControlPanel({
               disabled={layout.readOnly}
             >
               <IconAddTable />
-            </button>
-          </Tooltip>
-          <Tooltip content={t("add_view")} position="bottom">
-            <button
-              className="flex items-center py-1 px-2 hover-2 rounded-sm disabled:opacity-50"
-              onClick={() => addView()}
-              disabled={layout.readOnly}
-            >
-              <IconAddView />
             </button>
           </Tooltip>
           <Tooltip content={t("add_area")} position="bottom">
