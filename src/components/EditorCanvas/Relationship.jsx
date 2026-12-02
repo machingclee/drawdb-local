@@ -316,6 +316,9 @@ const RelationshipPath = memo(function RelationshipPath({
     classRelation && settings.mode !== "dark"
       ? classRelationshipLabelColor
       : relationColor;
+  // Labels placed beside a short connector do not cover it, so nothing has to
+  // be masked out of the stroke for them.
+  const labelMaskVisible = Boolean(labelLayout?.mask.holes.length);
 
   return (
     <g
@@ -345,7 +348,7 @@ const RelationshipPath = memo(function RelationshipPath({
         strokeWidth={12}
         cursor="pointer"
       />
-      {labelLayout && (
+      {labelMaskVisible && (
         <defs>
           <mask
             id={labelMaskId}
@@ -382,7 +385,7 @@ const RelationshipPath = memo(function RelationshipPath({
         style={{ stroke: hovered ? undefined : relationColor }}
         fill="none"
         cursor="pointer"
-        mask={labelLayout ? `url(#${labelMaskId})` : undefined}
+        mask={labelMaskVisible ? `url(#${labelMaskId})` : undefined}
       />
       {kind === "fk" || !kind
         ? arrow && <DirectionArrow {...arrow} color={relationColor} />

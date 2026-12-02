@@ -1159,24 +1159,9 @@ export default function Canvas() {
     (e) => {
       e.preventDefault();
 
-      if (e.ctrlKey || e.metaKey) {
-        const eagernessFactor = 0.05;
-        setTransform((prev) => ({
-          pan: {
-            x:
-              prev.pan.x -
-              (pointer.spaces.diagram.x - prev.pan.x) *
-                eagernessFactor *
-                Math.sign(e.deltaY),
-            y:
-              prev.pan.y -
-              (pointer.spaces.diagram.y - prev.pan.y) *
-                eagernessFactor *
-                Math.sign(e.deltaY),
-          },
-          zoom: e.deltaY <= 0 ? prev.zoom * 1.05 : prev.zoom / 1.05,
-        }));
-      } else if (e.shiftKey) {
+      // Shift, or a sideways swipe, still pans. Vertical scroll zooms
+      // toward the pointer without a modifier key.
+      if (e.shiftKey) {
         setTransform((prev) => ({
           ...prev,
           pan: {
@@ -1184,7 +1169,10 @@ export default function Canvas() {
             x: prev.pan.x + e.deltaY / prev.zoom,
           },
         }));
-      } else {
+        return;
+      }
+
+      if (e.deltaY === 0 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
         setTransform((prev) => ({
           ...prev,
           pan: {
@@ -1193,7 +1181,25 @@ export default function Canvas() {
             y: prev.pan.y + e.deltaY / prev.zoom,
           },
         }));
+        return;
       }
+
+      const eagernessFactor = 0.05;
+      setTransform((prev) => ({
+        pan: {
+          x:
+            prev.pan.x -
+            (pointer.spaces.diagram.x - prev.pan.x) *
+              eagernessFactor *
+              Math.sign(e.deltaY),
+          y:
+            prev.pan.y -
+            (pointer.spaces.diagram.y - prev.pan.y) *
+              eagernessFactor *
+              Math.sign(e.deltaY),
+        },
+        zoom: e.deltaY < 0 ? prev.zoom * 1.05 : prev.zoom / 1.05,
+      }));
     },
     canvasRef,
     { passive: false },
