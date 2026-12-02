@@ -85,8 +85,11 @@ A row may be a string or:
 - `unique`, `notNull`, `increment` are optional booleans (default `false`).
 - `default` may be a string, number, or boolean; `check` is a string.
 - `comment` on a table or row is **ignored with a warning**. Comments change the
-  measured card height; use a note instead. SQL imports automatically collect
-  table/column comments into one note.
+  measured card height. SQL imports automatically collect table/column comments
+  into one free note.
+- `note` is an optional string of markdown stored on the table. It does not
+  change the card's size. Omit it, or use `""`, when the table has no note.
+  Free-floating notes in the `notes` array are unchanged.
 
 The generator assigns table ids `t1`, `t2`, ... and field ids
 `<tableId>.f1`, `<tableId>.f2`, .... References in the spec always use names,
@@ -248,6 +251,7 @@ The generated file is the portable shape the editor hydrates from disk:
     }
   ],
   "comment": "",
+  "note": "",
   "indices": [],
   "uniqueConstraints": [],
   "color": "#175e7a",
@@ -264,7 +268,10 @@ Card geometry is fixed and must not be edited:
 
 `comment` is always empty. The layout depends on this; a non-empty table comment
 would make the app's measured card taller than the one the router checked.
-`areaId` is present only when the table belongs to an area.
+`note` is markdown attached to the table. It does not change card height. The
+canvas shows it from a note icon on the table name; the icon is fully opaque
+only when `note` is a non-empty string. `areaId` is present only when the table
+belongs to an area.
 
 ### Foreign-key relationship
 

@@ -14,6 +14,7 @@ import {
   relationshipKindLabels,
 } from "../../data/constants";
 import {
+  IconArticle,
   IconDeleteStroked,
   IconEditStroked,
   IconCopyStroked,
@@ -32,6 +33,8 @@ import {
   getVisibleFieldEntries,
 } from "../../utils/utils";
 import ResizeHandles from "./ResizeHandles";
+import TableNotePopover from "./TableNotePopover";
+import { hasTableNote } from "../../utils/markdown";
 
 const shadowInset = 12;
 
@@ -41,6 +44,20 @@ const classKindGlyphs = {
   aggregation: "◇",
   inheritance: "△",
 };
+
+// #239144 mixed into the header (#fdf2d0). Real CSS opacity does not paint here.
+const noteIconColors = {
+  empty: "#dce3bb",
+  emptyHover: "#bcd5a6",
+  filled: "#4fa460",
+  filledHover: "#239144",
+};
+
+function noteIconColor(hasNote, hover) {
+  if (hasNote)
+    return hover ? noteIconColors.filledHover : noteIconColors.filled;
+  return hover ? noteIconColors.emptyHover : noteIconColors.empty;
+}
 
 export default memo(function Table({
   tableData,
@@ -74,6 +91,8 @@ export default memo(function Table({
   const [dropTargetId, setDropTargetId] = useState(null);
   const [fieldMenu, setFieldMenu] = useState(null);
   const [tableMenu, setTableMenu] = useState(null);
+  const [noteAnchor, setNoteAnchor] = useState(null);
+  const [noteIconHover, setNoteIconHover] = useState(false);
   const [editingTableName, setEditingTableName] = useState(false);
   const renameInputRef = useRef(null);
 
@@ -354,57 +373,17 @@ export default memo(function Table({
                     : `1px solid ${tableBorderColor}`,
               }}
             >
-              <button
-                type="button"
-                aria-label={t("class_relationship")}
-                title={t("class_relationship_hint")}
-                className="shrink-0 flex items-center justify-center"
-                style={{ marginLeft: 8, width: 12, height: 12 }}
-                onPointerDown={(e) => {
-                  if (!e.isPrimary || layout.readOnly) return;
-                  e.stopPropagation();
-                  e.currentTarget.releasePointerCapture?.(e.pointerId);
-                  handleGripField();
-                  setLinkingLine((prev) => ({
-                    ...prev,
-                    startFieldId: null,
-                    startTableId: tableData.id,
-                    startX: tableData.x + width,
-                    startY: tableData.y + tableHeaderHeight / 2,
-                    endX: tableData.x + width,
-                    endY: tableData.y + tableHeaderHeight / 2,
-                  }));
-                }}
-                onDoubleClick={(e) => e.stopPropagation()}
-              >
-                {/*
-                  The diamond is an SVG path rather than a rotated <span>.
-                  WebKit paints a CSS-transformed element inside an SVG
-                  <foreignObject> a second time at a fixed spot on the canvas,
-                  which left stray diamonds floating over the diagram.
-                */}
-                <svg
-                  aria-hidden="true"
-                  width={12}
-                  height={12}
-                  viewBox="0 0 12 12"
-                  style={{ cursor: "crosshair", display: "block" }}
-                >
-                  <path
-                    d="M6 0.9 11.1 6 6 11.1 0.9 6Z"
-                    fill="none"
-                    stroke="#2f68ad"
-                    strokeWidth={1.3}
-                  />
-                </svg>
-              </button>
+              {/* Balances the note button so the title stays centred. */}
+              <div aria-hidden style={{ flexShrink: 0, width: 40 }} />
               <div
                 style={{
                   flex: 1,
-                  padding: "0 8px",
+                  minWidth: 0,
+                  padding: "0 4px",
                   textAlign: "center",
                   lineHeight: 1.15,
                   fontSize: tableTitleFontSize,
+                  overflow: "hidden",
                 }}
               >
                 {editingTableName ? (
@@ -434,20 +413,77 @@ export default memo(function Table({
                     }}
                   />
                 ) : (
-                  tableLabel
+                  <span
+                    style={{
+                      display: "block",
+                      overflow: "hidden",
+                      overflowWrap: "anywhere",
+                    }}
+                  >
+                    {tableLabel}
+                  </span>
                 )}
               </div>
-              {/* Mirrors the grip's footprint (8px offset + 12px handle) on the
-                  right, so the centred title lands on the card's centre line. */}
               <div
-                aria-hidden
+                role="button"
+                tabIndex={0}
+                aria-label={t("table_note")}
+                title={t("table_note")}
+                className="shrink-0 flex items-center justify-center"
                 style={{
-                  flexShrink: 0,
-                  marginRight: 8,
-                  width: 12,
-                  height: 12,
+                  marginRight: 4,
+                  width: 36,
+                  height: 36,
+                  // CSS opacity is discarded by the Tauri WebKit view, so each
+                  // level is #239144 mixed into the header colour at that amount.
+                  color: noteIconColor(
+                    hasTableNote(tableData.note),
+                    noteIconHover,
+                  ),
+                  cursor: "pointer",
                 }}
-              />
+                onPointerEnter={() => setNoteIconHover(true)}
+                onPointerLeave={() => setNoteIconHover(false)}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  if (
+                    !e.isPrimary ||
+                    (e.button !== undefined && e.button !== 0)
+                  )
+                    return;
+                  // While the popover is open its overlay sits above this
+                  // control and closes on pointer down. Opening here as well
+                  // would immediately reopen it.
+                  if (noteAnchor) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setNoteAnchor({
+                    left: rect.left,
+                    top: rect.top,
+                    right: rect.right,
+                    bottom: rect.bottom,
+                  });
+                }}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" && e.key !== " ") return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (noteAnchor) {
+                    setNoteAnchor(null);
+                    return;
+                  }
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setNoteAnchor({
+                    left: rect.left,
+                    top: rect.top,
+                    right: rect.right,
+                    bottom: rect.bottom,
+                  });
+                }}
+                onClick={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
+                <IconArticle style={{ fontSize: 30 }} />
+              </div>
             </div>
             {tableData.comment && settings.showComments && (
               <div className="text-xs px-3 pb-3 break-words line-clamp-5">
@@ -611,6 +647,13 @@ export default memo(function Table({
           </div>,
           document.body,
         )}
+      {noteAnchor && (
+        <TableNotePopover
+          table={tableData}
+          anchor={noteAnchor}
+          onClose={() => setNoteAnchor(null)}
+        />
+      )}
       {!layout.readOnly && (
         <ResizeHandles
           x={tableData.x}

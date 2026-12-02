@@ -39,6 +39,9 @@ export const tableSchema = {
       },
     },
     comment: { type: "string" },
+    // Markdown kept on the table. Empty, null, or omitted means there is no note.
+    // It does not change the card's size; the canvas note icon reads this field.
+    note: { type: ["string", "null"] },
     hidden: { type: "boolean" },
     indices: {
       type: "array",

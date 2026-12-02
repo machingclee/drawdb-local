@@ -76,6 +76,7 @@ export default function DiagramContextProvider({ children }) {
         },
       ],
       comment: "",
+      note: "",
       indices: [],
       uniqueConstraints: [],
       color: defaultBlue,

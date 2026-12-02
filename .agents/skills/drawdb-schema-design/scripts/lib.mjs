@@ -153,6 +153,7 @@ export function normalizeSpec(raw) {
       name: tableName,
       area,
       rows,
+      note: typeof table.note === "string" ? table.note : "",
       specIndex: index,
     };
   });
@@ -343,6 +344,7 @@ export function buildDiagram(model) {
       width: TABLE_WIDTH,
       fields,
       comment: "",
+      note: typeof table.note === "string" ? table.note : "",
       indices: [],
       uniqueConstraints: [],
       color: "#175e7a",
