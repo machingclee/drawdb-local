@@ -187,6 +187,9 @@ side-panel wording.
   many wholes per part); `partMultiplicity` is the label at the part end (how
   many parts per whole). For a normal "one order has many items", use
   `wholeMultiplicity: "1"`, `partMultiplicity: "0..*"`.
+- **Self-reference**: `part` and `whole` (or `subclass` and `superclass`) may
+  be the same table. The editor draws that as a loop on the card. Use it for
+  a recursive whole/part or a tree, not as a substitute for a foreign key.
 
 > The current Relationships panel labels the start end "Whole" and the end
 > "Part", which is the reverse of the drawing. Trust the picture: the marker is

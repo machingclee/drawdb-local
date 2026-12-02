@@ -238,6 +238,57 @@ function overRoute(item, portValue, occupancy, clearance) {
   ];
 }
 
+/**
+ * A class relationship whose two ends are the same card. The line leaves a
+ * side and comes back down through the top, so the diamond or triangle still
+ * sits above the card instead of the path doubling back on one point.
+ */
+function selfLoopRoute(item, side, portValue, occupancy, clearance) {
+  const { a, entryX } = item;
+  const start = portPoint(a, side, portValue);
+  const outward = side === "right" ? 1 : -1;
+  const cardEdge = side === "right" ? a.x + a.width : a.x;
+  const preferredLane = cardEdge + outward * APPROACH_CLEARANCE;
+  const laneBound = cardEdge + outward * 16;
+  const minLane = side === "right" ? laneBound : -Infinity;
+  const maxLane = side === "right" ? Infinity : laneBound;
+  // The last run has to stay at least `clearance` long. Searching only upward
+  // from that row keeps the marker off the corner when the nearest row is taken.
+  const preferredRow = a.y - clearance;
+
+  const laneFor = (someRow) =>
+    findFreeLane(occupancy, {
+      preferred: preferredLane,
+      direction: outward,
+      min: minLane,
+      max: maxLane,
+      low: Math.min(start.y, someRow),
+      high: Math.max(start.y, someRow),
+      separation: MIN_SEPARATION,
+      step: LANE_STEP,
+    });
+
+  let lane = laneFor(preferredRow);
+  const row = findFreeRow(occupancy, {
+    preferred: preferredRow,
+    direction: -1,
+    max: preferredRow,
+    low: Math.min(entryX, lane),
+    high: Math.max(entryX, lane),
+    separation: MIN_SEPARATION,
+    step: ROW_STEP,
+  });
+  lane = laneFor(row);
+
+  return [
+    start,
+    { x: lane, y: start.y },
+    { x: lane, y: row },
+    { x: entryX, y: row },
+    { x: entryX, y: a.y },
+  ];
+}
+
 /** Around the right or left side of both cards, then down into the top edge. */
 function sideRoute(item, side, portValue, occupancy, clearance) {
   const { a, b, entryX } = item;
@@ -337,6 +388,40 @@ function chooseRoute(item, occupancy, cards) {
     APPROACH_CLEARANCE,
     item.hasEndLabel ? MULTIPLICITY_END_CLEARANCE : 0,
   );
+
+  // A self-reference has no second card to route toward. The short "over the
+  // top" pattern would leave and re-enter at the same point, so only a side
+  // loop is offered, and the clearer of the two sides is kept.
+  if (item.startTableId === item.endTableId) {
+    let loop = null;
+    let loopScore = Infinity;
+    for (const side of ["right", "left"]) {
+      for (const nudge of NUDGES) {
+        const portValue = clampPort(
+          item.a,
+          side,
+          item.ports[side] + nudge * PORT_NUDGE,
+        );
+        const points = selfLoopRoute(
+          item,
+          side,
+          portValue,
+          occupancy,
+          clearance,
+        );
+        const score = scoreRoute(points, cards, occupancy);
+        if (score < loopScore) {
+          loopScore = score;
+          loop = points;
+        }
+      }
+    }
+    return (
+      loop ??
+      selfLoopRoute(item, "right", item.ports.right, occupancy, clearance)
+    );
+  }
+
   const builders = { down: downRoute, over: overRoute };
   let best = null;
   let bestScore = Infinity;

@@ -253,7 +253,6 @@ export function normalizeSpec(raw) {
     const whole = wholeName == null ? null : tableByName.get(String(wholeName));
     if (!part) problems.push(`classRelations[${index}] part/subclass "${partName ?? ""}" does not exist`);
     if (!whole) problems.push(`classRelations[${index}] whole/superclass "${wholeName ?? ""}" does not exist`);
-    if (part && whole && part.id === whole.id) problems.push(`classRelations[${index}] joins "${part.name}" to itself`);
     const partMultiplicity = relation.partMultiplicity == null ? "" : String(relation.partMultiplicity);
     const wholeMultiplicity = relation.wholeMultiplicity == null ? "" : String(relation.wholeMultiplicity);
     if (!MULTIPLICITIES.includes(partMultiplicity)) {
@@ -585,6 +584,9 @@ function classOrder(model, adjacency) {
   const hasParent = new Set();
   for (const relation of model.classRelations) {
     if (!relation.part || !relation.whole) continue;
+    // A self-reference is drawn as a loop on one card. It is not a parent in
+    // the hierarchy, so it must not stop that card from being a root.
+    if (relation.part.id === relation.whole.id) continue;
     children.get(relation.whole.id)?.push(relation.part.id);
     hasParent.add(relation.part.id);
   }

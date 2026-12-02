@@ -180,7 +180,6 @@ export default function Canvas() {
 
   const createClassRelation = useCallback(
     (startTableId, endTableId, kind) => {
-      if (startTableId === endTableId) return null;
       const startTable = tablesById.get(startTableId);
       const endTable = tablesById.get(endTableId);
       if (!startTable || !endTable) return null;
@@ -227,13 +226,16 @@ export default function Canvas() {
     [pointer],
   );
 
-  // A table click completes a pending class relation; anything else only arms
-  // the mode, so the next table click does the work.
+  // A table click completes a pending class relation, including a click on the
+  // table that started it (a self-reference). Anything else only arms the
+  // mode, so the next table click does the work.
   const handleElementPointerDown = useCallback(
     (element, type) => {
       const pending = classLinkRef.current;
       if (pending) {
-        if (element?.id !== pending.tableId) {
+        const sameTable =
+          type === ObjectType.TABLE && element?.id === pending.tableId;
+        if (sameTable || element?.id !== pending.tableId) {
           createClassRelation(pending.tableId, element.id, pending.kind);
         }
         classLinkDropRef.current = true;
@@ -1044,7 +1046,13 @@ export default function Canvas() {
 
   const handleLinking = (pointerEvent) => {
     if (hoveredTable.tableId === null) return;
-    if (hoveredTable.tableId === linkingLine.startTableId) return;
+    // A class link has no source column and may land on the table it started
+    // from. A foreign-key drag still has to leave that table.
+    if (
+      linkingLine.startFieldId !== null &&
+      hoveredTable.tableId === linkingLine.startTableId
+    )
+      return;
 
     // A linking line started from the table header has no column, so the drop
     // creates a class relationship between the two cards instead of a foreign

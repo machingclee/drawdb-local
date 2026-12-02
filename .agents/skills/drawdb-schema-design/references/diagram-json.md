@@ -175,6 +175,11 @@ clearer.
 Multiplicity labels travel with their ends: `partMultiplicity` is drawn near the
 part/subclass, `wholeMultiplicity` near the whole/superclass.
 
+`part` and `whole` (or `subclass` and `superclass`) may name the same table.
+That is a self-reference, for a tree or a recursive whole/part. The connector
+is drawn as a loop that leaves one side of the card and re-enters through the
+top, with the marker still at the top edge.
+
 The Relationships side panel currently calls the start end "Whole" and the end
 "Part", which is the reverse of what is drawn. Ignore that wording when checking
 a diagram; look at the marker.
@@ -405,4 +410,6 @@ bun .agents/skills/drawdb-schema-design/scripts/from-sql.mjs \
   custom types, and views. The schematic card shows names only.
 - SQL constraints in the drawing. They are stored on the relationship for SQL
   export but are not rendered.
-- Many-to-many lines, self-class relations, and areas that overlap each other.
+- Many-to-many lines, and areas that overlap each other. A class relation may
+  connect a table to itself; an association may reference its own table when
+  the two rows differ.

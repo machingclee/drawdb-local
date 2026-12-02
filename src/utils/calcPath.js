@@ -417,9 +417,21 @@ export function calcClassPath(
     ]);
   }
 
-  let best = candidates[0];
+  // Same card: the route that leaves the top edge and comes straight back down
+  // is a spike on one point. Keep the side loops, which leave the card and
+  // re-enter through the top.
+  const sameCard =
+    a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+  const pool = sameCard
+    ? candidates.filter((points) => {
+        const start = points[0];
+        return start.x === a.x || start.x === a.x + a.width;
+      })
+    : candidates;
+
+  let best = pool[0];
   let bestScore = Infinity;
-  for (const points of candidates) {
+  for (const points of pool) {
     const score = routeScore(points, cards);
     if (score < bestScore) {
       best = points;
