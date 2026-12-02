@@ -18,7 +18,8 @@ export default function DiagramContextProvider({ children }) {
   const [sqlHeader, setSqlHeaderRaw] = useState("");
   const { transform } = useTransform();
   const { setUndoStack, setRedoStack } = useUndoRedo();
-  const { selectedElement, setSelectedElement } = useSelect();
+  const { selectedElement, setSelectedElement, setBulkSelectedElements } =
+    useSelect();
   const { emitDelta, isApplyingRemoteRef } = useCollab();
 
   const shouldEmit = () => !isApplyingRemoteRef?.current;
@@ -254,6 +255,103 @@ export default function DiagramContextProvider({ children }) {
     updateTable(tid, {
       fields: fields.filter((e) => e.id !== field.id),
     });
+    // Deleting the selected row falls back to selecting its card instead of
+    // leaving a dangling row selection behind.
+    if (
+      selectedElement.element === ObjectType.FIELD &&
+      selectedElement.id === tid &&
+      selectedElement.fid === field.id
+    ) {
+      setSelectedElement((prev) => ({
+        ...prev,
+        element: ObjectType.TABLE,
+        fid: null,
+      }));
+    }
+  };
+
+  const duplicateField = (tid, fid) => {
+    const table = tables.find((t) => t.id === tid);
+    if (!table) return;
+    const index = table.fields.findIndex((f) => f.id === fid);
+    if (index === -1) return;
+    const source = table.fields[index];
+    const takenNames = new Set(table.fields.map((f) => f.name));
+    let name = source.name ? `${source.name}_copy` : "";
+    for (let suffix = 2; name && takenNames.has(name); suffix += 1) {
+      name = `${source.name}_copy_${suffix}`;
+    }
+    // Auto-increment marks the identity of the source column and most engines
+    // allow only one per table, so the copy starts as a plain column.
+    const duplicated = { ...source, id: nanoid(), name, increment: false };
+    const fields = table.fields.slice();
+    fields.splice(index + 1, 0, duplicated);
+    setUndoStack((prev) => [
+      ...prev,
+      {
+        action: Action.EDIT,
+        element: ObjectType.TABLE,
+        component: "field_duplicate",
+        tid,
+        fid: duplicated.id,
+        data: { field: duplicated, index: index + 1 },
+        message: t("edit_table", {
+          tableName: table.name,
+          extra: "[duplicate field]",
+        }),
+      },
+    ]);
+    setRedoStack([]);
+    updateTable(tid, { fields });
+    // The copied row becomes the selected thing; the card is not selected.
+    setBulkSelectedElements([]);
+    setSelectedElement((prev) => ({
+      ...prev,
+      element: ObjectType.FIELD,
+      id: tid,
+      fid: duplicated.id,
+      open: false,
+    }));
+  };
+
+  const duplicateTable = (id) => {
+    const table = tables.find((t) => t.id === id);
+    if (!table) return null;
+    const takenNames = new Set(tables.map((t) => t.name));
+    const baseName = table.name?.trim() ? `${table.name}_copy` : "table_copy";
+    let name = baseName;
+    for (let suffix = 2; takenNames.has(name); suffix += 1) {
+      name = `${baseName}_${suffix}`;
+    }
+    const duplicated = {
+      ...table,
+      id: nanoid(),
+      name,
+      x: table.x + 24,
+      y: table.y + 24,
+      fields: table.fields.map((field) => ({ ...field, id: nanoid() })),
+      indices: (table.indices ?? []).map((index) => ({
+        ...index,
+        id: nanoid(),
+      })),
+    };
+    addTable({ table: duplicated });
+    setSelectedElement((prev) => ({
+      ...prev,
+      element: ObjectType.TABLE,
+      id: duplicated.id,
+      fid: null,
+      open: false,
+    }));
+    setBulkSelectedElements([
+      {
+        id: duplicated.id,
+        type: ObjectType.TABLE,
+        currentCoords: { x: duplicated.x, y: duplicated.y },
+        initialCoords: { x: duplicated.x, y: duplicated.y },
+      },
+    ]);
+    return duplicated;
   };
 
   const addRelationship = (data, addToHistory = true) => {
@@ -356,6 +454,8 @@ export default function DiagramContextProvider({ children }) {
     updateTables,
     updateField,
     deleteField,
+    duplicateField,
+    duplicateTable,
     deleteTable,
     addRelationship,
     deleteRelationship,

@@ -236,7 +236,7 @@ export default function Canvas() {
   // A table click completes a pending class relation; anything else only arms
   // the mode, so the next table click does the work.
   const handleElementPointerDown = useCallback(
-    (element, type, fieldId) => {
+    (element, type) => {
       const pending = classLinkRef.current;
       if (pending) {
         if (element?.id !== pending.tableId) {
@@ -246,7 +246,7 @@ export default function Canvas() {
         endClassLink();
         return;
       }
-      elementPointerDownRef.current = { element, type, fieldId };
+      elementPointerDownRef.current = { element, type };
     },
     [createClassRelation, endClassLink],
   );
@@ -285,6 +285,8 @@ export default function Canvas() {
         .filter((el) => el.type === ObjectType.TABLE)
         .map((el) => el.id),
     );
+    // Rows are their own selection kind (ObjectType.FIELD), so a selected row
+    // never makes its card look selected.
     if (selectedElement.element === ObjectType.TABLE) {
       ids.add(selectedElement.id);
     }
@@ -416,7 +418,7 @@ export default function Canvas() {
     }
   };
 
-  const handlePointerDownOnElement = (e, { element, type, fieldId }) => {
+  const handlePointerDownOnElement = (e, { element, type }) => {
     if (selectedElement.open && !layout.sidebar) return;
 
     if (!e.isPrimary) return;
@@ -425,8 +427,8 @@ export default function Canvas() {
       ...prev,
       element: type,
       id: element.id,
-      // a click on a table row also selects that field, so ⌘D can target it
-      fid: type === ObjectType.TABLE ? fieldId : undefined,
+      // A card click never carries a row; rows set ObjectType.FIELD directly.
+      fid: null,
       open: false,
     }));
 
@@ -713,9 +715,10 @@ export default function Canvas() {
 
     if (!e.isPrimary) return;
 
-    // don't pan if the sidesheet for editing a table is open
+    // don't pan if the sidesheet for editing a table or one of its rows is open
     if (
       (selectedElement.element === ObjectType.TABLE ||
+        selectedElement.element === ObjectType.FIELD ||
         selectedElement.element === ObjectType.VIEW) &&
       selectedElement.open &&
       !layout.sidebar

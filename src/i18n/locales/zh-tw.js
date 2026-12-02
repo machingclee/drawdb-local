@@ -42,6 +42,8 @@ const zh_tw = {
     saved_as_copy: "已另存為副本。開啟：",
     paste: "貼上",
     duplicate: "建立副本",
+    duplicate_row: "複製資料列",
+    duplicate_table: "複製資料表",
     delete: "刪除",
     copy_as_image: "複製為圖片",
     view: "檢視",

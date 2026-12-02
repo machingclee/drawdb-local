@@ -47,6 +47,7 @@ export default function SearchBar({ tables }) {
           id: tableId,
           open: true,
           element: ObjectType.TABLE,
+          fid: null,
         }));
         document
           .getElementById(`scroll_table_${tableId}`)

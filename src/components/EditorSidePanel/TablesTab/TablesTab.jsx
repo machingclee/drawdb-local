@@ -56,7 +56,9 @@ export default function TablesTab() {
       ) : (
         <Collapse
           activeKey={
-            selectedElement.open && selectedElement.element === ObjectType.TABLE
+            selectedElement.open &&
+            (selectedElement.element === ObjectType.TABLE ||
+              selectedElement.element === ObjectType.FIELD)
               ? `${selectedElement.id}`
               : ""
           }
@@ -68,6 +70,7 @@ export default function TablesTab() {
               open: true,
               id: k[0],
               element: ObjectType.TABLE,
+              fid: null,
             }));
             if (k[0] !== undefined) locateTable(k[0]);
           }}

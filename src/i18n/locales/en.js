@@ -44,6 +44,8 @@ const en = {
     saved_as_copy: "Saved as a copy. Open:",
     paste: "Paste",
     duplicate: "Duplicate",
+    duplicate_row: "Duplicate row",
+    duplicate_table: "Duplicate table",
     delete: "Delete",
     copy_as_image: "Copy as image",
     view: "View",

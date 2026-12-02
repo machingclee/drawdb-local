@@ -54,6 +54,7 @@ import { useHotkeys } from "react-hotkeys-hook";
 import { Validator } from "jsonschema";
 import {
   areaSchema,
+  fieldSchema,
   noteSchema,
   tableSchema,
   viewSchema,
@@ -197,6 +198,8 @@ export default function ControlPanel({
     addTable,
     updateTable,
     deleteField,
+    duplicateField,
+    duplicateTable,
     deleteTable,
     updateField,
     setRelationships,
@@ -338,10 +341,26 @@ export default function ControlPanel({
           const updatedFields = table.fields.slice();
           updatedFields.splice(a.data.index, 0, a.data.field);
           updateTable(a.tid, { fields: updatedFields });
-        } else if (a.component === "field_add") {
+        } else if (
+          a.component === "field_add" ||
+          a.component === "field_duplicate"
+        ) {
           updateTable(a.tid, {
             fields: table.fields.filter((e) => e.id !== a.fid),
           });
+          // Undoing the row creation removes the selected row, so fall back
+          // to selecting its card instead of pointing at a missing field.
+          if (
+            selectedElement.element === ObjectType.FIELD &&
+            selectedElement.id === a.tid &&
+            selectedElement.fid === a.fid
+          ) {
+            setSelectedElement((prev) => ({
+              ...prev,
+              element: ObjectType.TABLE,
+              fid: null,
+            }));
+          }
         } else if (a.component === "index_add") {
           updateTable(a.tid, {
             indices: table.indices
@@ -544,6 +563,10 @@ export default function ControlPanel({
           updateField(a.tid, a.fid, a.redo);
         } else if (a.component === "field_delete") {
           deleteField(a.data.field, a.tid, false);
+        } else if (a.component === "field_duplicate") {
+          const fields = table.fields.slice();
+          fields.splice(a.data.index, 0, a.data.field);
+          updateTable(a.tid, { fields });
         } else if (a.component === "field_add") {
           updateTable(a.tid, {
             fields: [
@@ -890,7 +913,10 @@ export default function ControlPanel({
     Toast.success(t("auto_connect_fk_success", { count: newRels.length }));
   };
   const edit = () => {
-    if (selectedElement.element === ObjectType.TABLE) {
+    if (
+      selectedElement.element === ObjectType.TABLE ||
+      selectedElement.element === ObjectType.FIELD
+    ) {
       if (!layout.sidebar) {
         setSelectedElement((prev) => ({
           ...prev,
@@ -963,6 +989,14 @@ export default function ControlPanel({
       return;
     }
     switch (selectedElement.element) {
+      case ObjectType.FIELD: {
+        // A selected row deletes only that row; deleteField also moves the
+        // selection back to the card.
+        const table = tables.find((t) => t.id === selectedElement.id);
+        const field = table?.fields.find((f) => f.id === selectedElement.fid);
+        if (field) deleteField(field, selectedElement.id);
+        break;
+      }
       case ObjectType.TABLE:
         deleteTable(selectedElement.id);
         break;
@@ -984,18 +1018,12 @@ export default function ControlPanel({
       return;
     }
     switch (selectedElement.element) {
-      case ObjectType.TABLE: {
-        const copiedTable = tables.find((t) => t.id === selectedElement.id);
-        addTable({
-          table: {
-            ...copiedTable,
-            x: copiedTable.x + 20,
-            y: copiedTable.y + 20,
-            id: nanoid(),
-          },
-        });
+      case ObjectType.FIELD:
+        duplicateField(selectedElement.id, selectedElement.fid);
         break;
-      }
+      case ObjectType.TABLE:
+        duplicateTable(selectedElement.id);
+        break;
       case ObjectType.NOTE:
         addNote({
           ...notes[selectedElement.id],
@@ -1039,6 +1067,15 @@ export default function ControlPanel({
   };
   const copy = () => {
     switch (selectedElement.element) {
+      case ObjectType.FIELD: {
+        const table = tables.find((t) => t.id === selectedElement.id);
+        const field = table?.fields.find((f) => f.id === selectedElement.fid);
+        if (!field) break;
+        navigator.clipboard
+          .writeText(JSON.stringify(field))
+          .catch(() => Toast.error(t("oops_smth_went_wrong")));
+        break;
+      }
       case ObjectType.TABLE:
         navigator.clipboard
           .writeText(
@@ -1120,6 +1157,40 @@ export default function ControlPanel({
           y: obj.y + 20,
           id: notes.length,
         });
+      } else if (
+        (selectedElement.element === ObjectType.TABLE ||
+          selectedElement.element === ObjectType.FIELD) &&
+        v.validate(obj, fieldSchema).valid
+      ) {
+        // A copied row is pasted into the table that is currently selected.
+        const table = tables.find((t) => t.id === selectedElement.id);
+        if (!table) return;
+        const field = { ...obj, id: nanoid(), increment: false };
+        const index = table.fields.length;
+        updateTable(table.id, { fields: [...table.fields, field] });
+        setUndoStack((prev) => [
+          ...prev,
+          {
+            action: Action.EDIT,
+            element: ObjectType.TABLE,
+            component: "field_duplicate",
+            tid: table.id,
+            fid: field.id,
+            data: { field, index },
+            message: t("edit_table", {
+              tableName: table.name,
+              extra: "[paste field]",
+            }),
+          },
+        ]);
+        setRedoStack([]);
+        setSelectedElement((prev) => ({
+          ...prev,
+          element: ObjectType.FIELD,
+          id: table.id,
+          fid: field.id,
+          open: false,
+        }));
       }
     });
   };
@@ -1271,6 +1342,14 @@ export default function ControlPanel({
     if (!fullscreen)
       setLayout((p) => ({ ...p, header: true, sidebar: false, toolbar: true }));
   }, [fullscreen, setLayout]);
+
+  // A selected card is duplicated as a table, a selected row as a row.
+  const canDuplicate =
+    selectedElement.element === ObjectType.TABLE ||
+    selectedElement.element === ObjectType.FIELD ||
+    selectedElement.element === ObjectType.NOTE ||
+    selectedElement.element === ObjectType.AREA ||
+    selectedElement.element === ObjectType.VIEW;
 
   const menu = {
     file: {
@@ -1831,7 +1910,7 @@ export default function ControlPanel({
       duplicate: {
         function: duplicate,
         shortcut: "Ctrl+D",
-        disabled: layout.readOnly,
+        disabled: layout.readOnly || !canDuplicate,
       },
       delete: {
         function: del,

@@ -37,6 +37,8 @@ const zh = {
     copy: "复制",
     paste: "粘贴",
     duplicate: "克隆",
+    duplicate_row: "克隆行",
+    duplicate_table: "克隆表",
     delete: "删除",
     copy_as_image: "复制画布为图片",
     view: "视图",

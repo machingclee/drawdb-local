@@ -19,7 +19,6 @@ import {
   IconCopyStroked,
   IconKeyStroked,
 } from "@douyinfe/semi-icons";
-import { nanoid } from "nanoid";
 import { useLayout, useSettings, useSelect } from "../../hooks";
 import { DiagramActionsContext } from "../../context/DiagramContext";
 import { UndoRedoActionsContext } from "../../context/UndoRedoContext";
@@ -56,16 +55,20 @@ export default memo(function Table({
   const [hovered, setHovered] = useState(false);
   const [resizeEngaged, setResizeEngaged] = useState(false);
   const { layout } = useLayout();
-  const { addTable, deleteTable, updateField, updateTable } = useContext(
-    DiagramActionsContext,
-  );
+  const {
+    deleteField,
+    deleteTable,
+    duplicateField,
+    duplicateTable,
+    updateField,
+    updateTable,
+  } = useContext(DiagramActionsContext);
   const { setUndoStack, setRedoStack } = useContext(UndoRedoActionsContext);
   const { settings } = useSettings();
   const { t } = useTranslation();
   const { setSelectedElement, setBulkSelectedElements } =
     useContext(SelectActionsContext);
   const { selectedElement } = useSelect();
-  const pointerFieldRef = useRef(null);
   const rowDragRef = useRef(null);
   const [editingFieldId, setEditingFieldId] = useState(null);
   const [dropTargetId, setDropTargetId] = useState(null);
@@ -90,20 +93,6 @@ export default memo(function Table({
     () => visibleFieldEntries.map(({ field }) => field),
     [visibleFieldEntries],
   );
-
-  const duplicateTable = () => {
-    if (layout.readOnly) return;
-    const duplicated = {
-      ...tableData,
-      id: nanoid(),
-      name: `${tableData.name}_copy`,
-      x: tableData.x + 24,
-      y: tableData.y + 24,
-      fields: tableData.fields.map((f) => ({ ...f, id: nanoid() })),
-      indices: tableData.indices.map((idx) => ({ ...idx, id: nanoid() })),
-    };
-    addTable({ table: duplicated });
-  };
 
   const resizeTable = ({ width: nextWidth, x: nextX }) => {
     updateTable(
@@ -257,10 +246,11 @@ export default memo(function Table({
     // The row owns its gestures; the canvas must not drag the table with it.
     e.stopPropagation();
     if (layout.readOnly) return;
-    pointerFieldRef.current = fieldData.id;
+    // A row is its own selection target, not the card it sits in.
+    setBulkSelectedElements([]);
     setSelectedElement((prev) => ({
       ...prev,
-      element: ObjectType.TABLE,
+      element: ObjectType.FIELD,
       id: tableData.id,
       fid: fieldData.id,
       open: false,
@@ -302,17 +292,13 @@ export default memo(function Table({
         y={tableData.y - shadowInset}
         width={width + shadowInset * 2}
         height={height + shadowInset * 2}
-        onPointerDown={() =>
-          onPointerDown(tableData, ObjectType.TABLE, pointerFieldRef.current)
-        }
+        onPointerDown={() => onPointerDown(tableData, ObjectType.TABLE)}
         onPointerEnter={(e) => e.isPrimary && setHovered(true)}
         onPointerLeave={(e) => e.isPrimary && setHovered(false)}
       >
         <div className="pointer-events-none" style={{ padding: shadowInset }}>
           <div
             onPointerDown={(e) => {
-              // Clicks that miss a row select the card, not the last row.
-              pointerFieldRef.current = null;
               // The right button opens the card menu instead of panning.
               if (e.button === 2) e.stopPropagation();
             }}
@@ -348,9 +334,6 @@ export default memo(function Table({
             }}
           >
             <div
-              onPointerDown={() => {
-                pointerFieldRef.current = null;
-              }}
               onDoubleClick={(e) => {
                 e.stopPropagation();
                 if (layout.readOnly) return;
@@ -516,6 +499,34 @@ export default memo(function Table({
                 <IconEditStroked size="small" />
                 {t("rename")}
               </button>
+              <button
+                type="button"
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-left hover-1"
+                disabled={layout.readOnly}
+                onClick={() => {
+                  duplicateField(tableData.id, fieldMenu.fieldId);
+                  setFieldMenu(null);
+                }}
+              >
+                <IconCopyStroked size="small" />
+                {t("duplicate_row")}
+              </button>
+              <div className="border-t border-color my-1" />
+              <button
+                type="button"
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-left hover-1 text-red-600"
+                disabled={layout.readOnly}
+                onClick={() => {
+                  const field = tableData.fields.find(
+                    (f) => f.id === fieldMenu.fieldId,
+                  );
+                  if (field) deleteField(field, tableData.id);
+                  setFieldMenu(null);
+                }}
+              >
+                <IconDeleteStroked size="small" />
+                {t("delete")}
+              </button>
             </div>
           </div>,
           document.body,
@@ -552,12 +563,12 @@ export default memo(function Table({
                 className="w-full flex items-center gap-2 px-3 py-1.5 text-left hover-1"
                 disabled={layout.readOnly}
                 onClick={() => {
-                  duplicateTable();
+                  duplicateTable(tableData.id);
                   setTableMenu(null);
                 }}
               >
                 <IconCopyStroked size="small" />
-                {t("duplicate")}
+                {t("duplicate_table")}
               </button>
               <div className="border-t border-color my-1" />
               <div className="px-3 py-1 text-xs font-semibold opacity-70">
@@ -618,7 +629,7 @@ export default memo(function Table({
   function field(fieldData, index) {
     const showFieldComment = fieldData.comment && settings.showComments;
     const isFieldSelected =
-      selectedElement.element === ObjectType.TABLE &&
+      selectedElement.element === ObjectType.FIELD &&
       selectedElement.id === tableData.id &&
       selectedElement.fid === fieldData.id;
     return (
@@ -667,9 +678,15 @@ export default memo(function Table({
         onPointerCancel={handleRowPointerUp}
       >
         <div
-          style={{ height: tableFieldHeight, fontSize: tableFieldFontSize }}
-          className={`px-2 flex justify-between items-center gap-1 ${
-            isFieldSelected ? "bg-sky-100" : ""
+          style={{
+            height: tableFieldHeight,
+            fontSize: tableFieldFontSize,
+            ...(isFieldSelected
+              ? { boxShadow: "inset 3px 0 0 0 #0284c7" }
+              : {}),
+          }}
+          className={`px-2 flex justify-between items-center gap-1 transition-colors ${
+            isFieldSelected ? "bg-sky-100" : "group-hover/row:bg-sky-50"
           }`}
         >
           <div className="flex items-center gap-2 overflow-hidden">

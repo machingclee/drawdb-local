@@ -120,6 +120,9 @@ export const ObjectType = {
   ENUM: 6,
   DBML: 7,
   VIEW: 8,
+  // A row inside a table card. It is a separate selection target from its
+  // table: `id` is the table id and `fid` is the field id.
+  FIELD: 9,
 };
 
 export const Action = {
