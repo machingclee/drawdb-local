@@ -9,9 +9,9 @@
 export const MULTIPLICITY_FONT_SIZE = 15;
 export const MULTIPLICITY_FONT_WEIGHT = 600;
 
-// Distance from the connector's start / end where the label is centred. The
-// start distance is deliberately longer than the source stub (32px) so the
-// label lands on a straight run instead of on the first corner.
+// Distance from the connector's start / end where the label is centred.
+// Routing keeps the outgoing run long enough that this point, and the text
+// around it, stays on that straight segment instead of on the corner.
 const START_DISTANCE = 50;
 // The composition / aggregation diamond reaches 28px in from the tip, so the
 // label has to start past it.
@@ -27,10 +27,15 @@ const MIN_EDGE_DISTANCE = 42;
 // The inheritance triangle is only 14px deep, so its end floor can be smaller.
 const MIN_INHERITANCE_EDGE_DISTANCE = 26;
 
-// Empty line that always stays between the two labels. This is the difference
-// between "0..*  1..*" and the two multiplicities being drawn on top of each
-// other when a connector is short.
+// Empty line that always stays between two multiplicity labels. This is the
+// difference between "0..*  1..*" and the two multiplicities being drawn on
+// top of each other — on one short connector, and between the labels of
+// neighbouring class connectors.
 export const MULTIPLICITY_LABEL_GAP = 16;
+
+// The glyphs are not rotated with the connector. On a horizontal run they
+// occupy this much vertical space: the 15px type plus the line box around it.
+export const MULTIPLICITY_LABEL_HEIGHT = MULTIPLICITY_FONT_SIZE + 5;
 
 // When a connector is too short for both labels on the line, the labels step
 // to opposite sides of it instead of covering each other. The step is at least
@@ -74,6 +79,173 @@ function measureWidth(text, fontFamily) {
   }`;
   const width = measureContext.measureText(text).width;
   return Number.isFinite(width) ? width : fallback;
+}
+
+/** Width of a multiplicity label in the same units as the diagram. */
+export function multiplicityLabelWidth(text, fontFamily = "") {
+  if (!text) return 0;
+  return measureWidth(text, fontFamily);
+}
+
+/**
+ * How far apart the centres of two parallel class connectors have to be so
+ * their multiplicity labels do not touch.
+ *
+ * `across` is `"width"` when the text sticks out to the side of the line (the
+ * run is vertical) and `"height"` when the text lies along the line (the run
+ * is horizontal). A missing label contributes no text, only the gap that keeps
+ * the neighbour's text off the bare line.
+ *
+ * @param {number} widthA
+ * @param {number} widthB
+ * @param {"width" | "height"} across
+ * @returns {number}
+ */
+export function parallelLabelSpacing(widthA, widthB, across) {
+  const extent = (width) => {
+    if (!width) return 0;
+    return across === "height" ? MULTIPLICITY_LABEL_HEIGHT : width;
+  };
+  const a = extent(widthA);
+  const b = extent(widthB);
+  if (!a && !b) return 0;
+  return a / 2 + b / 2 + MULTIPLICITY_LABEL_GAP;
+}
+
+/**
+ * Length of the straight run leaving a card so a start label centred 50px
+ * along it stays on that run, clear of the corner.
+ *
+ * @param {number} labelWidth
+ * @returns {number}
+ */
+export function outgoingStubLength(labelWidth) {
+  if (!labelWidth) return 0;
+  return START_DISTANCE + labelWidth / 2 + GAP_PADDING_ALONG;
+}
+
+/**
+ * Length of a vertical run leaving the top or bottom of a card so the start
+ * label, which sticks out to the side of the line, is centred on that run
+ * and not on the corner.
+ *
+ * @param {number} labelWidth
+ * @returns {number}
+ */
+export function verticalStubForStartLabel(labelWidth) {
+  if (!labelWidth) return 0;
+  return START_DISTANCE + 8;
+}
+
+function pathLengthOf(points) {
+  let length = 0;
+  for (let index = 1; index < points.length; index++) {
+    length +=
+      Math.abs(points[index].x - points[index - 1].x) +
+      Math.abs(points[index].y - points[index - 1].y);
+  }
+  return length;
+}
+
+function pointAlong(points, distance) {
+  let remaining = Math.max(0, distance);
+  for (let index = 1; index < points.length; index++) {
+    const previous = points[index - 1];
+    const next = points[index];
+    const dx = next.x - previous.x;
+    const dy = next.y - previous.y;
+    const length = Math.abs(dx) + Math.abs(dy);
+    if (length < 0.001) continue;
+    if (remaining <= length) {
+      const t = remaining / length;
+      return {
+        x: previous.x + dx * t,
+        y: previous.y + dy * t,
+        dx,
+        dy,
+      };
+    }
+    remaining -= length;
+  }
+  const last = points[points.length - 1];
+  const previous = points[points.length - 2] || last;
+  return {
+    x: last.x,
+    y: last.y,
+    dx: last.x - previous.x,
+    dy: last.y - previous.y,
+  };
+}
+
+function shiftAside(point, amount) {
+  if (!amount) return { x: point.x, y: point.y };
+  const magnitude = Math.hypot(point.dx, point.dy);
+  if (magnitude < 0.001) return { x: point.x, y: point.y };
+  return {
+    x: point.x + (-point.dy / magnitude) * amount,
+    y: point.y + (point.dx / magnitude) * amount,
+  };
+}
+
+/**
+ * Rectangles the multiplicity labels occupy, in diagram coordinates. Routing
+ * uses these to keep a start label off an end label, including labels that
+ * belong to two different connectors.
+ *
+ * @param {{x: number, y: number}[]} points
+ * @param {{ kind?: string, startWidth?: number, endWidth?: number }} options
+ * @returns {{ x: number, y: number, width: number, height: number }[]}
+ */
+export function multiplicityLabelBoxes(
+  points,
+  { kind, startWidth = 0, endWidth = 0 } = {},
+) {
+  if (!points || points.length < 2) return [];
+  const pathLength = pathLengthOf(points);
+  const plan = planMultiplicityAnchors({
+    pathLength,
+    kind,
+    hasStart: startWidth > 0,
+    hasEnd: endWidth > 0,
+    startWidth,
+    endWidth,
+  });
+  if (!plan) return [];
+
+  const sideOffset = plan.beside
+    ? Math.max(
+        MIN_LABEL_SIDE_OFFSET,
+        Math.max(startWidth, endWidth) / 2 + MULTIPLICITY_LABEL_GAP / 2,
+      )
+    : 0;
+
+  const boxes = [];
+  const add = (distance, width, side) => {
+    if (!width) return;
+    const at = pointAlong(points, distance);
+    const anchor = shiftAside(at, sideOffset * side);
+    boxes.push({
+      x: anchor.x - width / 2,
+      y: anchor.y - MULTIPLICITY_LABEL_HEIGHT / 2,
+      width,
+      height: MULTIPLICITY_LABEL_HEIGHT,
+    });
+  };
+  add(plan.start, startWidth, plan.beside ? 1 : 0);
+  add(pathLength - plan.end, endWidth, plan.beside ? -1 : 0);
+  return boxes;
+}
+
+/** True when two label rectangles come within the clear gap of each other. */
+export function multiplicityLabelsClash(a, b) {
+  if (!a || !b) return false;
+  const gap = MULTIPLICITY_LABEL_GAP;
+  return (
+    a.x - gap < b.x + b.width &&
+    a.x + a.width + gap > b.x &&
+    a.y - gap < b.y + b.height &&
+    a.y + a.height + gap > b.y
+  );
 }
 
 /**
