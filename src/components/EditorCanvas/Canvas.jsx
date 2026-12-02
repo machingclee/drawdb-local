@@ -17,7 +17,6 @@ import {
   tableBorderColor,
   tableHeaderHeight,
 } from "../../data/constants";
-import { Toast } from "@douyinfe/semi-ui";
 import Table from "./Table";
 import View from "./View";
 import Area, { AreaEditSheet } from "./Area";
@@ -40,11 +39,7 @@ import {
 } from "../../hooks";
 import { useTranslation } from "react-i18next";
 import { useEventListener } from "usehooks-ts";
-import {
-  areFieldsCompatible,
-  getRelatedFieldKeysByTable,
-  getTableWidth,
-} from "../../utils/utils";
+import { getRelatedFieldKeysByTable, getTableWidth } from "../../utils/utils";
 import {
   getViewHeight,
   getViewWidth,
@@ -86,7 +81,6 @@ export default function Canvas() {
     relationships,
     addRelationship,
     updateRelationship,
-    database,
   } = useDiagram();
   const { setSaveState } = useSaveState();
   const { areas, updateArea } = useAreas();
@@ -1083,10 +1077,6 @@ export default function Canvas() {
     );
     const endField = endTableFields.find((f) => f.id === hoveredTable.fieldId);
 
-    if (!areFieldsCompatible(database, startField.type, endField.type)) {
-      Toast.info(t("cannot_connect"));
-      return;
-    }
     if (
       linkingLine.startTableId === hoveredTable.tableId &&
       linkingLine.startFieldId === hoveredTable.fieldId

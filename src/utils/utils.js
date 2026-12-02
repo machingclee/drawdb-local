@@ -1,5 +1,3 @@
-import { dbToTypes } from "../data/datatypes";
-
 import {
   tableFieldHeight,
   tableHeaderHeight,
@@ -57,14 +55,6 @@ export function isKeyword(str) {
 
 export function isFunction(str) {
   return /\w+\([^)]*\)$/.test(str);
-}
-
-export function areFieldsCompatible(db, field1Type, field2Type) {
-  const same = field1Type === field2Type;
-  const isCompatible =
-    dbToTypes[db][field1Type].compatibleWith &&
-    dbToTypes[db][field1Type].compatibleWith.includes(field2Type);
-  return same || isCompatible;
 }
 
 const COMMENT_LINE_HEIGHT = 16;
