@@ -5,6 +5,8 @@
 
 <h3 align="center">A local modification of drawDB.</h3>
 
+https://github.com/user-attachments/assets/238c22af-feed-4b6e-8a53-7c94844a441e
+
 This repository is a modification of [drawDB](https://github.com/drawdb-io/drawdb), the free and open-source database schema editor and SQL generator. It is adapted to run locally rather than in the browser: diagrams are stored as plain JSON files in a folder you choose, and the app runs as a desktop window.
 
 ## Run locally
