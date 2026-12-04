@@ -31,7 +31,7 @@ function parseInline(text) {
       }
     }
 
-    if (text.startsWith("**", i) || text.startsWith("__", i)) {
+    if (text.startsWith("**", i)) {
       const marker = text.slice(i, i + 2);
       const end = text.indexOf(marker, i + 2);
       if (end > i + 2) {
@@ -67,7 +67,7 @@ function parseInline(text) {
 
     const marker = text[i];
     if (
-      (marker === "*" || marker === "_") &&
+      marker === "*" &&
       text[i + 1] !== marker &&
       text[i + 1] !== " " &&
       text[i + 1] !== "\n" &&
@@ -124,7 +124,7 @@ function isQuote(line) {
 }
 
 function isRule(line) {
-  return /^(-{3,}|\*{3,}|_{3,})$/.test(line.trim());
+  return /^(-{3,}|\*{3,})$/.test(line.trim());
 }
 
 /**

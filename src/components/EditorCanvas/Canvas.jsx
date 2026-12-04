@@ -19,7 +19,7 @@ import {
 } from "../../data/constants";
 import Table from "./Table";
 import View from "./View";
-import Area, { AreaEditSheet } from "./Area";
+import Area, { AreaEditSheet, areaResizeCursor } from "./Area";
 import Relationship, { RelationshipEditSheet } from "./Relationship";
 import Note, { NoteEditSheet } from "./Note";
 import {
@@ -179,16 +179,30 @@ export default function Canvas() {
   );
 
   const createClassRelation = useCallback(
-    (startTableId, endTableId, kind) => {
-      const startTable = tablesById.get(startTableId);
-      const endTable = tablesById.get(endTableId);
-      if (!startTable || !endTable) return null;
+    (originTableId, targetTableId, kind) => {
+      const origin = tablesById.get(originTableId);
+      const target = tablesById.get(targetTableId);
+      if (!origin || !target) return null;
+      // Composition and aggregation are drawn from the parent, which is the
+      // table the gesture starts on. Inheritance keeps the older direction:
+      // the class you click is the one being inherited from.
+      const parentIsOrigin =
+        kind === RelationshipKind.COMPOSITION ||
+        kind === RelationshipKind.AGGREGATION;
+      const from = parentIsOrigin ? originTableId : targetTableId;
+      const to = parentIsOrigin ? targetTableId : originTableId;
+      const parent = parentIsOrigin ? origin : target;
+      const child = parentIsOrigin ? target : origin;
       const relationship = {
         id: nanoid(),
-        name: `${kind}_${startTable.name}_${endTable.name}`,
+        name: `${kind}_${parent.name}_${child.name}`,
         kind,
-        startTableId,
-        endTableId,
+        from,
+        to,
+        // The connector runs from the child to the parent, so the diamond or
+        // triangle sits on `from`. These are not field endpoints.
+        startTableId: to,
+        endTableId: from,
         cardinality: Cardinality.ONE_TO_ONE,
         fields: [],
         startLabel: "",
@@ -644,9 +658,18 @@ export default function Canvas() {
 
     if (areaResize.id !== -1) {
       if (areaResize.dir === "none") return;
+      pointer.setStyle(areaResizeCursor(areaResize.dir));
       let newDims = { ...areaInitDimensions };
       setPanning((old) => ({ ...old, isPanning: false }));
       const { x, y } = coordinatesAfterSnappingToGrid(pointer.spaces.diagram);
+      const movesX =
+        areaResize.dir === "tl" ||
+        areaResize.dir === "bl" ||
+        areaResize.dir === "l";
+      const movesY =
+        areaResize.dir === "tl" ||
+        areaResize.dir === "tr" ||
+        areaResize.dir === "t";
 
       switch (areaResize.dir) {
         case "br":
@@ -671,11 +694,28 @@ export default function Canvas() {
           newDims.width = areaInitDimensions.width - (x - areaInitDimensions.x);
           newDims.height = y - areaInitDimensions.y;
           break;
+        case "r":
+          newDims.width = x - areaInitDimensions.x;
+          break;
+        case "l":
+          newDims.x = x;
+          newDims.width = areaInitDimensions.width - (x - areaInitDimensions.x);
+          break;
+        case "b":
+          newDims.height = y - areaInitDimensions.y;
+          break;
+        case "t":
+          newDims.y = y;
+          newDims.height =
+            areaInitDimensions.height - (y - areaInitDimensions.y);
+          break;
+        default:
+          return;
       }
 
       if (newDims.width <= minAreaSize) {
         newDims.width = minAreaSize;
-        if (areaResize.dir === "tl" || areaResize.dir === "bl") {
+        if (movesX) {
           newDims.x =
             areaInitDimensions.x + areaInitDimensions.width - minAreaSize;
         }
@@ -683,7 +723,7 @@ export default function Canvas() {
 
       if (newDims.height <= minAreaSize) {
         newDims.height = minAreaSize;
-        if (areaResize.dir === "tl" || areaResize.dir === "tr") {
+        if (movesY) {
           newDims.y =
             areaInitDimensions.y + areaInitDimensions.height - minAreaSize;
         }
@@ -1121,14 +1161,37 @@ export default function Canvas() {
     const current = relationships.find((r) => r.id === id);
     setClassKindPicker(null);
     if (!current || current.kind === kind) return;
+    // The drag that opened this picker was stored as aggregation, so the
+    // parent is the table it started on. Inheritance is the other way around:
+    // the parent is the table it landed on.
+    const parentWasOrigin = current.kind !== RelationshipKind.INHERITANCE;
+    const parentIsOrigin = kind !== RelationshipKind.INHERITANCE;
+    const redo = { kind };
+    const undo = { kind: current.kind };
+    if (parentWasOrigin !== parentIsOrigin) {
+      redo.from = current.to;
+      redo.to = current.from;
+      redo.startTableId = current.from;
+      redo.endTableId = current.to;
+      undo.from = current.from;
+      undo.to = current.to;
+      undo.startTableId = current.startTableId;
+      undo.endTableId = current.endTableId;
+    }
+    if (kind === RelationshipKind.INHERITANCE) {
+      redo.startLabel = "";
+      redo.endLabel = "";
+      undo.startLabel = current.startLabel ?? "";
+      undo.endLabel = current.endLabel ?? "";
+    }
     setUndoStack((prev) => [
       ...prev,
       {
         action: Action.EDIT,
         element: ObjectType.RELATIONSHIP,
         rid: id,
-        undo: { kind: current.kind },
-        redo: { kind },
+        undo,
+        redo,
         message: t("edit_relationship", {
           refName: current.name,
           extra: "[kind]",
@@ -1136,7 +1199,7 @@ export default function Canvas() {
       },
     ]);
     setRedoStack([]);
-    updateRelationship(id, { kind });
+    updateRelationship(id, redo);
   };
 
   useEventListener("keydown", (e) => {
@@ -1159,8 +1222,48 @@ export default function Canvas() {
     (e) => {
       e.preventDefault();
 
-      // Shift, or a sideways swipe, still pans. Vertical scroll zooms
-      // toward the pointer without a modifier key.
+      // Zoom toward the pointer, keeping the diagram point under the cursor in
+      // place.
+      const zoomTowardPointer = (deltaY) => {
+        if (deltaY === 0) return;
+        const eagernessFactor = 0.05;
+        setTransform((prev) => ({
+          pan: {
+            x:
+              prev.pan.x -
+              (pointer.spaces.diagram.x - prev.pan.x) *
+                eagernessFactor *
+                Math.sign(deltaY),
+            y:
+              prev.pan.y -
+              (pointer.spaces.diagram.y - prev.pan.y) *
+                eagernessFactor *
+                Math.sign(deltaY),
+          },
+          zoom: deltaY < 0 ? prev.zoom * 1.05 : prev.zoom / 1.05,
+        }));
+      };
+
+      // A trackpad pinch arrives as ctrl + wheel, so it keeps zooming even
+      // while Cmd is held. Cmd + wheel scrolls the canvas, Shift + wheel
+      // scrolls it sideways, a sideways swipe pans, and a plain vertical wheel
+      // zooms toward the pointer.
+      if (e.ctrlKey) {
+        zoomTowardPointer(e.deltaY);
+        return;
+      }
+
+      if (e.metaKey) {
+        setTransform((prev) => ({
+          ...prev,
+          pan: {
+            x: prev.pan.x + e.deltaX / prev.zoom,
+            y: prev.pan.y + e.deltaY / prev.zoom,
+          },
+        }));
+        return;
+      }
+
       if (e.shiftKey) {
         setTransform((prev) => ({
           ...prev,
@@ -1184,22 +1287,7 @@ export default function Canvas() {
         return;
       }
 
-      const eagernessFactor = 0.05;
-      setTransform((prev) => ({
-        pan: {
-          x:
-            prev.pan.x -
-            (pointer.spaces.diagram.x - prev.pan.x) *
-              eagernessFactor *
-              Math.sign(e.deltaY),
-          y:
-            prev.pan.y -
-            (pointer.spaces.diagram.y - prev.pan.y) *
-              eagernessFactor *
-              Math.sign(e.deltaY),
-        },
-        zoom: e.deltaY < 0 ? prev.zoom * 1.05 : prev.zoom / 1.05,
-      }));
+      zoomTowardPointer(e.deltaY);
     },
     canvasRef,
     { passive: false },

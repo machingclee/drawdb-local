@@ -85,6 +85,48 @@ export function isClassRelationship(relationship) {
   );
 }
 
+/**
+ * Parent and child of a class relationship.
+ *
+ * `from` is the parent: the table that owns the diamond or the inheritance
+ * triangle. `to` is the child. Older files stored that marker on `endTableId`
+ * and the other table on `startTableId`, and did not have these fields.
+ */
+export function classEndpoints(relationship) {
+  if (relationship?.from != null && relationship?.to != null) {
+    return { from: relationship.from, to: relationship.to };
+  }
+  return {
+    from: relationship?.endTableId,
+    to: relationship?.startTableId,
+  };
+}
+
+/** Adds `from` and `to` to a class relationship loaded from an older file. */
+export function normalizeClassRelationship(relationship) {
+  if (!isClassRelationship(relationship)) return relationship;
+  const { from, to } = classEndpoints(relationship);
+  const inheritance = relationship.kind === RelationshipKind.INHERITANCE;
+  const stored =
+    relationship.from === from &&
+    relationship.to === to &&
+    relationship.startTableId === to &&
+    relationship.endTableId === from;
+  const labelsNeedClearing =
+    inheritance && (relationship.startLabel || relationship.endLabel);
+  if (stored && !labelsNeedClearing) return relationship;
+  return {
+    ...relationship,
+    from,
+    to,
+    // The line still runs from the child to the parent, so the marker stays
+    // on `from`. Foreign-key rows keep their own start and end fields.
+    startTableId: to,
+    endTableId: from,
+    ...(inheritance ? { startLabel: "", endLabel: "" } : {}),
+  };
+}
+
 export const Cardinality = {
   ONE_TO_ONE: "one_to_one",
   ONE_TO_MANY: "one_to_many",

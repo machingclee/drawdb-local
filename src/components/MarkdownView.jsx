@@ -41,34 +41,46 @@ function renderInline(nodes, keyPrefix) {
   });
 }
 
-function Block({ block, index }) {
+function Block({ block, index, compact }) {
   switch (block.type) {
     case "h": {
       const Tag = `h${block.level}`;
-      const size =
-        block.level === 1
-          ? "text-base"
+      const size = compact
+        ? "m-0 font-semibold"
+        : block.level === 1
+          ? "text-base font-semibold mt-2 mb-1 first:mt-0"
           : block.level === 2
-            ? "text-sm"
-            : "text-[13px]";
+            ? "text-sm font-semibold mt-2 mb-1 first:mt-0"
+            : "text-[13px] font-semibold mt-2 mb-1 first:mt-0";
       return (
-        <Tag
-          key={index}
-          className={`${size} font-semibold mt-2 mb-1 first:mt-0`}
-        >
+        <Tag key={index} className={size}>
           {renderInline(block.children, `h${index}`)}
         </Tag>
       );
     }
     case "p":
       return (
-        <p key={index} className="mb-2 last:mb-0 whitespace-pre-wrap">
+        <p
+          key={index}
+          className={
+            compact
+              ? "m-0 whitespace-pre-wrap"
+              : "mb-2 last:mb-0 whitespace-pre-wrap"
+          }
+        >
           {renderInline(block.children, `p${index}`)}
         </p>
       );
     case "ul":
       return (
-        <ul key={index} className="list-disc ps-4 mb-2 last:mb-0 space-y-0.5">
+        <ul
+          key={index}
+          className={
+            compact
+              ? "m-0 list-disc ps-4"
+              : "list-disc ps-4 mb-2 last:mb-0 space-y-0.5"
+          }
+        >
           {block.items.map((item, itemIndex) => (
             <li key={itemIndex}>
               {renderInline(item, `ul${index}-${itemIndex}`)}
@@ -80,7 +92,11 @@ function Block({ block, index }) {
       return (
         <ol
           key={index}
-          className="list-decimal ps-4 mb-2 last:mb-0 space-y-0.5"
+          className={
+            compact
+              ? "m-0 list-decimal ps-4"
+              : "list-decimal ps-4 mb-2 last:mb-0 space-y-0.5"
+          }
         >
           {block.items.map((item, itemIndex) => (
             <li key={itemIndex}>
@@ -93,7 +109,11 @@ function Block({ block, index }) {
       return (
         <blockquote
           key={index}
-          className="mb-2 last:mb-0 border-s-2 ps-2 opacity-80"
+          className={
+            compact
+              ? "m-0 border-s-2 ps-2"
+              : "mb-2 last:mb-0 border-s-2 ps-2 opacity-80"
+          }
           style={{ borderColor: "#2f68ad" }}
         >
           {renderInline(block.children, `q${index}`)}
@@ -103,25 +123,39 @@ function Block({ block, index }) {
       return (
         <pre
           key={index}
-          className={`mb-2 last:mb-0 p-2 overflow-x-auto whitespace-pre-wrap ${inlineCodeClass}`}
+          className={
+            compact
+              ? `m-0 whitespace-pre-wrap ${inlineCodeClass}`
+              : `mb-2 last:mb-0 p-2 overflow-x-auto whitespace-pre-wrap ${inlineCodeClass}`
+          }
           style={inlineCodeStyle}
         >
           {block.text}
         </pre>
       );
     case "hr":
-      return <hr key={index} className="my-2 border-color" />;
+      return (
+        <hr
+          key={index}
+          className={compact ? "my-1 border-color" : "my-2 border-color"}
+        />
+      );
     default:
       return null;
   }
 }
 
-export default function MarkdownView({ source }) {
+export default function MarkdownView({ source, compact = false }) {
   const blocks = parseMarkdown(source);
   return (
-    <div className="text-sm leading-relaxed break-words">
+    <div
+      className={
+        compact ? "break-words" : "text-sm leading-relaxed break-words"
+      }
+      style={compact ? { overflowWrap: "anywhere" } : undefined}
+    >
       {blocks.map((block, index) => (
-        <Block key={index} block={block} index={index} />
+        <Block key={index} block={block} index={index} compact={compact} />
       ))}
     </div>
   );

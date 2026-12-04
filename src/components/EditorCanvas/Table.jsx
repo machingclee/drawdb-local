@@ -3,12 +3,10 @@ import { createPortal } from "react-dom";
 import {
   Action,
   ObjectType,
-  tableFieldHeight,
   tableBorderColor,
   tableFieldFontSize,
   tableHeaderTint,
   tableTitleFontSize,
-  tableHeaderHeight,
   tableColorStripHeight,
   classRelationshipKinds,
   relationshipKindLabels,
@@ -28,12 +26,15 @@ import { useTranslation } from "react-i18next";
 import {
   getCommentHeight,
   getFieldOffsetY,
+  getFieldTextHeight,
   getTableHeight,
+  getTableTitleHeight,
   getTableWidth,
   getVisibleFieldEntries,
 } from "../../utils/utils";
 import ResizeHandles from "./ResizeHandles";
 import TableNotePopover from "./TableNotePopover";
+import MarkdownView from "../MarkdownView";
 import { hasTableNote } from "../../utils/markdown";
 
 const shadowInset = 12;
@@ -57,6 +58,29 @@ function noteIconColor(hasNote, hover) {
   if (hasNote)
     return hover ? noteIconColors.filledHover : noteIconColors.filled;
   return hover ? noteIconColors.emptyHover : noteIconColors.empty;
+}
+
+// Same #239144 mixes, against the row fill. Light rows are white; dark rows
+// are zinc-900. A selected or hovered row is sky, which is light in both modes.
+const fieldNoteIconColors = {
+  light: {
+    empty: "#deefe3",
+    emptyHover: "#bddec7",
+    filled: "#4fa769",
+    filledHover: "#239144",
+  },
+  dark: {
+    empty: "#3d7a52",
+    emptyHover: "#62a878",
+    filled: "#239144",
+    filledHover: "#3ecf6e",
+  },
+};
+
+function fieldNoteIconColor(hasNote, hover, light) {
+  const palette = light ? fieldNoteIconColors.light : fieldNoteIconColors.dark;
+  if (hasNote) return hover ? palette.filledHover : palette.filled;
+  return hover ? palette.emptyHover : palette.empty;
 }
 
 export default memo(function Table({
@@ -91,17 +115,55 @@ export default memo(function Table({
   const [dropTargetId, setDropTargetId] = useState(null);
   const [fieldMenu, setFieldMenu] = useState(null);
   const [tableMenu, setTableMenu] = useState(null);
-  const [noteAnchor, setNoteAnchor] = useState(null);
+  const noteButtonRef = useRef(null);
+  const fieldNoteAnchorRef = useRef(null);
+  const tableCardRef = useRef(null);
+  const [noteOpen, setNoteOpen] = useState(false);
   const [noteIconHover, setNoteIconHover] = useState(false);
+  const [openFieldNoteId, setOpenFieldNoteId] = useState(null);
+  const [fieldNoteHoverId, setFieldNoteHoverId] = useState(null);
   const [editingTableName, setEditingTableName] = useState(false);
+  const [fieldDraft, setFieldDraft] = useState("");
   const renameInputRef = useRef(null);
 
   const width = getTableWidth(tableData);
-
-  const height = useMemo(
-    () => getTableHeight(tableData, settings.showComments, relatedFieldKeys),
-    [tableData, settings.showComments, relatedFieldKeys],
+  const titleHeight = getTableTitleHeight(
+    editingTableName ? fieldDraft : tableData.name,
+    width,
   );
+
+  const height = useMemo(() => {
+    const base = getTableHeight(
+      tableData,
+      settings.showComments,
+      relatedFieldKeys,
+    );
+    const editing = tableData.fields.find(
+      (field) => field.id === editingFieldId,
+    );
+    if (!editing)
+      return (
+        base +
+        Math.max(0, titleHeight - getTableTitleHeight(tableData.name, width))
+      );
+    const saved = getFieldTextHeight(editing.name, width, {
+      primary: editing.primary,
+    });
+    const edited = getFieldTextHeight(fieldDraft, width, { editing: true });
+    return (
+      base +
+      Math.max(0, edited - saved) +
+      Math.max(0, titleHeight - getTableTitleHeight(tableData.name, width))
+    );
+  }, [
+    tableData,
+    settings.showComments,
+    relatedFieldKeys,
+    editingFieldId,
+    fieldDraft,
+    width,
+    titleHeight,
+  ]);
 
   const visibleFieldEntries = useMemo(
     () => getVisibleFieldEntries(tableData, relatedFieldKeys),
@@ -112,6 +174,11 @@ export default memo(function Table({
     () => visibleFieldEntries.map(({ field }) => field),
     [visibleFieldEntries],
   );
+
+  const openField =
+    openFieldNoteId == null
+      ? null
+      : tableData.fields.find((field) => field.id === openFieldNoteId) ?? null;
 
   const resizeTable = ({ width: nextWidth, x: nextX }) => {
     updateTable(
@@ -159,6 +226,12 @@ export default memo(function Table({
     input.focus();
     input.select();
   }, [editingFieldId]);
+
+  const beginFieldEdit = (fieldData) => {
+    setEditingTableName(false);
+    setFieldDraft(fieldData.name ?? "");
+    setEditingFieldId(fieldData.id);
+  };
 
   const commitTableName = (value) => {
     setEditingTableName(false);
@@ -317,6 +390,7 @@ export default memo(function Table({
       >
         <div className="pointer-events-none" style={{ padding: shadowInset }}>
           <div
+            ref={tableCardRef}
             onPointerDown={(e) => {
               // The right button opens the card menu instead of panning.
               if (e.button === 2) e.stopPropagation();
@@ -356,13 +430,15 @@ export default memo(function Table({
               onDoubleClick={(e) => {
                 e.stopPropagation();
                 if (layout.readOnly) return;
+                setEditingFieldId(null);
+                setFieldDraft(tableData.name ?? "");
                 setEditingTableName(true);
               }}
               className="group"
               style={{
                 display: "flex",
                 alignItems: "center",
-                height: tableHeaderHeight,
+                height: titleHeight,
                 boxSizing: "border-box",
                 fontWeight: 700,
                 backgroundColor: tableHeaderTint,
@@ -381,21 +457,24 @@ export default memo(function Table({
                   minWidth: 0,
                   padding: "0 4px",
                   textAlign: "center",
-                  lineHeight: 1.15,
+                  lineHeight: "24px",
                   fontSize: tableTitleFontSize,
                   overflow: "hidden",
                 }}
               >
                 {editingTableName ? (
-                  <input
+                  <textarea
                     autoFocus
-                    defaultValue={tableData.name}
+                    value={fieldDraft}
+                    rows={1}
                     onFocus={(e) => e.target.select()}
                     onPointerDown={(e) => e.stopPropagation()}
                     onDoubleClick={(e) => e.stopPropagation()}
+                    onChange={(e) => setFieldDraft(e.target.value)}
                     onBlur={(e) => commitTableName(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
                         commitTableName(e.currentTarget.value);
                       } else if (e.key === "Escape") {
                         setEditingTableName(false);
@@ -403,28 +482,28 @@ export default memo(function Table({
                     }}
                     style={{
                       width: "100%",
+                      height: "100%",
+                      resize: "none",
+                      overflow: "hidden",
+                      whiteSpace: "pre-wrap",
+                      overflowWrap: "anywhere",
                       textAlign: "center",
                       fontWeight: 700,
                       fontSize: tableTitleFontSize,
+                      lineHeight: "24px",
                       background: "transparent",
                       border: "none",
                       outline: "none",
                       color: "inherit",
+                      padding: 0,
                     }}
                   />
                 ) : (
-                  <span
-                    style={{
-                      display: "block",
-                      overflow: "hidden",
-                      overflowWrap: "anywhere",
-                    }}
-                  >
-                    {tableLabel}
-                  </span>
+                  <MarkdownView source={tableLabel} compact />
                 )}
               </div>
               <div
+                ref={noteButtonRef}
                 role="button"
                 tabIndex={0}
                 aria-label={t("table_note")}
@@ -451,33 +530,18 @@ export default memo(function Table({
                     (e.button !== undefined && e.button !== 0)
                   )
                     return;
-                  // While the popover is open its overlay sits above this
-                  // control and closes on pointer down. Opening here as well
-                  // would immediately reopen it.
-                  if (noteAnchor) return;
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  setNoteAnchor({
-                    left: rect.left,
-                    top: rect.top,
-                    right: rect.right,
-                    bottom: rect.bottom,
-                  });
+                  // A press outside the popover closes it. This control is
+                  // outside, so the same press would otherwise reopen it.
+                  if (noteOpen) return;
+                  setOpenFieldNoteId(null);
+                  setNoteOpen(true);
                 }}
                 onKeyDown={(e) => {
                   if (e.key !== "Enter" && e.key !== " ") return;
                   e.preventDefault();
                   e.stopPropagation();
-                  if (noteAnchor) {
-                    setNoteAnchor(null);
-                    return;
-                  }
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  setNoteAnchor({
-                    left: rect.left,
-                    top: rect.top,
-                    right: rect.right,
-                    bottom: rect.bottom,
-                  });
+                  setOpenFieldNoteId(null);
+                  setNoteOpen((open) => !open);
                 }}
                 onClick={(e) => e.stopPropagation()}
                 onDoubleClick={(e) => e.stopPropagation()}
@@ -486,8 +550,8 @@ export default memo(function Table({
               </div>
             </div>
             {tableData.comment && settings.showComments && (
-              <div className="text-xs px-3 pb-3 break-words line-clamp-5">
-                {tableData.comment}
+              <div className="text-xs px-3 pb-3 break-words line-clamp-5 leading-4">
+                <MarkdownView source={tableData.comment} compact />
               </div>
             )}
 
@@ -528,7 +592,10 @@ export default memo(function Table({
                 type="button"
                 className="w-full flex items-center gap-2 px-3 py-1.5 text-left hover-1"
                 onClick={() => {
-                  setEditingFieldId(fieldMenu.fieldId);
+                  const field = tableData.fields.find(
+                    (item) => item.id === fieldMenu.fieldId,
+                  );
+                  if (field) beginFieldEdit(field);
                   setFieldMenu(null);
                 }}
               >
@@ -647,11 +714,21 @@ export default memo(function Table({
           </div>,
           document.body,
         )}
-      {noteAnchor && (
+      {noteOpen && (
         <TableNotePopover
           table={tableData}
-          anchor={noteAnchor}
-          onClose={() => setNoteAnchor(null)}
+          anchorRef={noteButtonRef}
+          cardRef={tableCardRef}
+          onClose={() => setNoteOpen(false)}
+        />
+      )}
+      {openField && (
+        <TableNotePopover
+          table={tableData}
+          field={openField}
+          anchorRef={fieldNoteAnchorRef}
+          pinToCard={false}
+          onClose={() => setOpenFieldNoteId(null)}
         />
       )}
       {!layout.readOnly && (
@@ -686,7 +763,7 @@ export default memo(function Table({
         onDoubleClick={(e) => {
           e.stopPropagation();
           if (layout.readOnly) return;
-          setEditingFieldId(fieldData.id);
+          beginFieldEdit(fieldData);
         }}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -722,7 +799,12 @@ export default memo(function Table({
       >
         <div
           style={{
-            height: tableFieldHeight,
+            height:
+              editingFieldId === fieldData.id
+                ? getFieldTextHeight(fieldDraft, width, { editing: true })
+                : getFieldTextHeight(fieldData.name, width, {
+                    primary: fieldData.primary,
+                  }),
             fontSize: tableFieldFontSize,
             ...(isFieldSelected
               ? { boxShadow: "inset 3px 0 0 0 #0284c7" }
@@ -732,83 +814,159 @@ export default memo(function Table({
             isFieldSelected ? "bg-sky-100" : "group-hover/row:bg-sky-50"
           }`}
         >
-          <div className="flex items-center gap-2 overflow-hidden">
-            <button
-              type="button"
-              aria-label={t("add_relationship")}
-              title={t("add_relationship")}
-              className={`shrink-0 w-[10px] h-[10px] rounded-full bg-[#2f68adcc] transition-opacity ${
-                isFieldSelected
-                  ? "opacity-100"
-                  : "opacity-0 pointer-events-none group-hover/row:opacity-100 group-hover/row:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto"
-              }`}
-              onPointerDown={(e) => {
-                if (!e.isPrimary) return;
-
-                e.stopPropagation();
-                handleGripField();
-                const fieldY =
-                  tableData.y +
-                  getFieldOffsetY(
-                    visibleFields,
-                    index,
-                    width,
-                    settings.showComments,
-                  ) +
-                  tableHeaderHeight +
-                  tableColorStripHeight +
-                  getCommentHeight(
-                    tableData.comment,
-                    width,
-                    settings.showComments,
-                  ) +
-                  14;
-                setLinkingLine((prev) => ({
-                  ...prev,
-                  startFieldId: fieldData.id,
-                  startTableId: tableData.id,
-                  startX: tableData.x + 15,
-                  startY: fieldY,
-                  endX: tableData.x + 15,
-                  endY: fieldY,
-                }));
+          {editingFieldId === fieldData.id ? (
+            <textarea
+              ref={renameInputRef}
+              value={fieldDraft}
+              rows={1}
+              className="min-w-0 h-full flex-1 resize-none bg-transparent font-inherit outline-none"
+              style={{
+                lineHeight: "22px",
+                whiteSpace: "pre-wrap",
+                overflowWrap: "anywhere",
+                overflow: "hidden",
+                padding: "11px 0",
+                boxSizing: "border-box",
+              }}
+              onChange={(e) => setFieldDraft(e.target.value)}
+              onPointerDown={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onBlur={(e) => commitFieldName(fieldData, e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  commitFieldName(fieldData, fieldDraft);
+                } else if (e.key === "Escape") {
+                  setEditingFieldId(null);
+                }
               }}
             />
-            {editingFieldId === fieldData.id ? (
-              <input
-                ref={renameInputRef}
-                defaultValue={fieldData.name}
-                className="w-full min-w-0 bg-transparent font-inherit outline-none"
-                onPointerDown={(e) => e.stopPropagation()}
-                onDoubleClick={(e) => e.stopPropagation()}
-                onBlur={(e) => commitFieldName(fieldData, e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    commitFieldName(fieldData, e.currentTarget.value);
-                  } else if (e.key === "Escape") {
-                    setEditingFieldId(null);
-                  }
+          ) : (
+            <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+              <button
+                type="button"
+                aria-label={t("add_relationship")}
+                title={t("add_relationship")}
+                className={`shrink-0 w-[10px] h-[10px] rounded-full bg-[#2f68adcc] transition-opacity ${
+                  isFieldSelected
+                    ? "opacity-100"
+                    : "opacity-0 pointer-events-none group-hover/row:opacity-100 group-hover/row:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto"
+                }`}
+                onPointerDown={(e) => {
+                  if (!e.isPrimary) return;
+
+                  e.stopPropagation();
+                  handleGripField();
+                  const fieldY =
+                    tableData.y +
+                    getFieldOffsetY(
+                      visibleFields,
+                      index,
+                      width,
+                      settings.showComments,
+                    ) +
+                    getTableTitleHeight(tableData.name, width) +
+                    tableColorStripHeight +
+                    getCommentHeight(
+                      tableData.comment,
+                      width,
+                      settings.showComments,
+                    ) +
+                    getFieldTextHeight(fieldData.name, width, {
+                      primary: fieldData.primary,
+                    }) /
+                      2;
+                  setLinkingLine((prev) => ({
+                    ...prev,
+                    startFieldId: fieldData.id,
+                    startTableId: tableData.id,
+                    startX: tableData.x + 15,
+                    startY: fieldY,
+                    endX: tableData.x + 15,
+                    endY: fieldY,
+                  }));
                 }}
               />
-            ) : (
-              <span
-                className="overflow-hidden text-ellipsis whitespace-nowrap"
+              <div
+                className="min-w-0 flex-1"
+                style={{ lineHeight: "22px", overflowWrap: "anywhere" }}
                 title={fieldData.name}
               >
-                {fieldData.name}
-              </span>
-            )}
-          </div>
-          <div className="text-zinc-400">
-            {fieldData.primary && <IconKeyStroked />}
-          </div>
+                <MarkdownView source={fieldData.name} compact />
+              </div>
+            </div>
+          )}
+          {editingFieldId !== fieldData.id && (
+            <div className="flex items-center shrink-0">
+              {fieldData.primary && (
+                <span className="text-zinc-400">
+                  <IconKeyStroked />
+                </span>
+              )}
+              <div
+                ref={(node) => {
+                  if (node && openFieldNoteId === fieldData.id) {
+                    fieldNoteAnchorRef.current = node;
+                  }
+                }}
+                role="button"
+                tabIndex={0}
+                aria-label={t("table_note")}
+                title={t("table_note")}
+                className="shrink-0 flex items-center justify-center"
+                style={{
+                  marginRight: 2,
+                  width: 32,
+                  height: 32,
+                  color: fieldNoteIconColor(
+                    hasTableNote(fieldData.note),
+                    fieldNoteHoverId === fieldData.id,
+                    settings.mode === "light" ||
+                      isFieldSelected ||
+                      fieldNoteHoverId === fieldData.id,
+                  ),
+                  cursor: "pointer",
+                }}
+                onPointerEnter={() => setFieldNoteHoverId(fieldData.id)}
+                onPointerLeave={() =>
+                  setFieldNoteHoverId((current) =>
+                    current === fieldData.id ? null : current,
+                  )
+                }
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  if (
+                    !e.isPrimary ||
+                    (e.button !== undefined && e.button !== 0)
+                  )
+                    return;
+                  if (openFieldNoteId === fieldData.id) return;
+                  setNoteOpen(false);
+                  setOpenFieldNoteId(fieldData.id);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" && e.key !== " ") return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setNoteOpen(false);
+                  setOpenFieldNoteId((current) =>
+                    current === fieldData.id ? null : fieldData.id,
+                  );
+                }}
+                onClick={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
+                <IconArticle style={{ fontSize: 22 }} />
+              </div>
+            </div>
+          )}
         </div>
         {showFieldComment && (
           <div className="ms-3 px-3 pb-3">
             <div
-              className={`text-xs break-words line-clamp-2 ${settings.mode === "light" ? "text-zinc-600" : "text-zinc-200"}`}
+              className={`text-xs break-words line-clamp-2 leading-4 ${settings.mode === "light" ? "text-zinc-600" : "text-zinc-200"}`}
             >
-              {fieldData.comment}
+              <MarkdownView source={fieldData.comment} compact />
             </div>
           </div>
         )}

@@ -1,10 +1,11 @@
-import { tableFieldHeight, tableHeaderHeight } from "../data/constants";
 import { autoArrange } from "./autoArrange";
 import { findContainingArea } from "./rect";
 import {
   getCommentHeight,
   getFieldOffsetY,
+  getFieldTextHeight,
   getRelatedFieldKeysByTable,
+  getTableTitleHeight,
   getRelationshipFields,
   getTableHeight,
   getTableWidth,
@@ -99,16 +100,15 @@ function getFieldRowCenterY(table, fieldId, relatedFieldKeysByTable, settings) {
     0,
     visibleFieldEntries.findIndex(({ field }) => field.id === fieldId),
   );
+  const fields = visibleFieldEntries.map(({ field }) => field);
   return (
-    tableHeaderHeight +
+    getTableTitleHeight(table.name, tableWidth) +
     getCommentHeight(table.comment, tableWidth, settings.showComments) +
-    getFieldOffsetY(
-      visibleFieldEntries.map(({ field }) => field),
-      fieldIndex,
-      tableWidth,
-      settings.showComments,
-    ) +
-    tableFieldHeight / 2
+    getFieldOffsetY(fields, fieldIndex, tableWidth, settings.showComments) +
+    getFieldTextHeight(fields[fieldIndex]?.name, tableWidth, {
+      primary: fields[fieldIndex]?.primary,
+    }) /
+      2
   );
 }
 

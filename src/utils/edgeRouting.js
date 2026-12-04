@@ -1,5 +1,10 @@
-import { tableFieldHeight, tableHeaderHeight } from "../data/constants";
-import { getCommentHeight, getFieldOffsetY } from "./utils";
+import { tableFieldHeight } from "../data/constants";
+import {
+  getCommentHeight,
+  getFieldOffsetY,
+  getFieldTextHeight,
+  getTableTitleHeight,
+} from "./utils";
 import { buildRelationshipGeometry } from "./relationshipGeometry";
 import { buildOrthogonalPath } from "./orthogonalPath";
 import {
@@ -34,7 +39,7 @@ const MIN_PORT_SPACING = 6;
 function fieldAnchorY(table, fieldIndex, showComments) {
   return (
     table.y +
-    tableHeaderHeight +
+    getTableTitleHeight(table.name, table.width) +
     getCommentHeight(table.comment, table.width, showComments) +
     getFieldOffsetY(
       table.fields ?? [],
@@ -42,7 +47,14 @@ function fieldAnchorY(table, fieldIndex, showComments) {
       table.width,
       showComments,
     ) +
-    tableFieldHeight / 2
+    getFieldTextHeight(
+      table.fields?.[Math.max(0, fieldIndex)]?.name,
+      table.width,
+      {
+        primary: table.fields?.[Math.max(0, fieldIndex)]?.primary,
+      },
+    ) /
+      2
   );
 }
 

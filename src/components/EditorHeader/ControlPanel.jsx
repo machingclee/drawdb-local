@@ -111,6 +111,7 @@ import { findAutoFKRelationships } from "../../utils/autoRelationships";
 import { deleteFromCache, STORAGE_KEY } from "../../utils/cache";
 import { DateTime } from "luxon";
 import ConfigureCustomTypes from "./ConfigureCustomTypes";
+import TableSearch from "./TableSearch";
 import { useDiagramList } from "./Modal/Open/hooks/useDiagramList";
 import { mergeDiagrams, sortDiagrams } from "./Modal/Open/diagram";
 
@@ -150,6 +151,7 @@ export default function ControlPanel({
   const [sidesheet, setSidesheet] = useState(SIDESHEET.NONE);
   const [showEditName, setShowEditName] = useState(false);
   const [showAutoConnectModal, setShowAutoConnectModal] = useState(false);
+  const [tableSearchOpen, setTableSearchOpen] = useState(false);
   const [importDb, setImportDb] = useState("");
   const [exportData, setExportData] = useState({
     data: null,
@@ -1870,6 +1872,10 @@ export default function ControlPanel({
         shortcut: "Ctrl+Y",
         disabled: layout.readOnly || redoStack.length === 0,
       },
+      find_table: {
+        function: () => setTableSearchOpen(true),
+        shortcut: "Ctrl+P",
+      },
       clear: {
         warning: {
           title: t("clear"),
@@ -2138,6 +2144,11 @@ export default function ControlPanel({
     },
   };
 
+  useHotkeys("mod+p", () => setTableSearchOpen(true), {
+    ...EDITOR_HOTKEY,
+    enableOnFormTags: true,
+    enableOnContentEditable: true,
+  });
   useHotkeys("mod+i", fileImport, EDITOR_HOTKEY);
   useHotkeys("mod+z", undo, EDITOR_HOTKEY);
   useHotkeys("mod+y", redo, EDITOR_HOTKEY);
@@ -2215,6 +2226,10 @@ export default function ControlPanel({
       <ConfigureCustomTypes
         open={modal === MODAL.CONFIG_CUSTOM_TYPES}
         onClose={() => setModal(MODAL.NONE)}
+      />
+      <TableSearch
+        open={tableSearchOpen}
+        onClose={() => setTableSearchOpen(false)}
       />
       <SemiModal
         title={t("auto_connect_fk_modal_title")}
@@ -2341,33 +2356,30 @@ export default function ControlPanel({
             </button>
           </Tooltip>
           <Divider layout="vertical" margin="8px" />
-          <Tooltip content={t("add_table")} position="bottom">
-            <button
-              className="flex items-center py-1 px-2 hover-2 rounded-sm disabled:opacity-50"
-              onClick={() => addTable()}
-              disabled={layout.readOnly}
-            >
-              <IconAddTable />
-            </button>
-          </Tooltip>
-          <Tooltip content={t("add_area")} position="bottom">
-            <button
-              className="py-1 px-2 hover-2 rounded-sm flex items-center disabled:opacity-50"
-              onClick={() => addArea()}
-              disabled={layout.readOnly}
-            >
-              <IconAddArea />
-            </button>
-          </Tooltip>
-          <Tooltip content={t("add_note")} position="bottom">
-            <button
-              className="py-1 px-2 hover-2 rounded-sm flex items-center disabled:opacity-50"
-              onClick={() => addNote()}
-              disabled={layout.readOnly}
-            >
-              <IconAddNote />
-            </button>
-          </Tooltip>
+          <button
+            className="flex items-center py-1 px-2 hover-2 rounded-sm disabled:opacity-50"
+            onClick={() => addTable()}
+            disabled={layout.readOnly}
+            title={t("add_table")}
+          >
+            <IconAddTable />
+          </button>
+          <button
+            className="py-1 px-2 hover-2 rounded-sm flex items-center disabled:opacity-50"
+            onClick={() => addArea()}
+            disabled={layout.readOnly}
+            title={t("add_area")}
+          >
+            <IconAddArea />
+          </button>
+          <button
+            className="py-1 px-2 hover-2 rounded-sm flex items-center disabled:opacity-50"
+            onClick={() => addNote()}
+            disabled={layout.readOnly}
+            title={t("add_note")}
+          >
+            <IconAddNote />
+          </button>
           <Divider layout="vertical" margin="8px" />
           <Dropdown
             trigger="custom"

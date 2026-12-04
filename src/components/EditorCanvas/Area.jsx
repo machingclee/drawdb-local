@@ -1,8 +1,9 @@
-import { memo, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Button, SideSheet } from "@douyinfe/semi-ui";
 import { IconEdit, IconEyeClosed } from "@douyinfe/semi-icons";
 import { ObjectType, State } from "../../data/constants";
 import {
+  useCanvas,
   useLayout,
   useSettings,
   useSelect,
@@ -15,6 +16,25 @@ import { useHover } from "usehooks-ts";
 import AreaProperties from "../EditorSidePanel/AreasTab/AreaProperties";
 
 const collapsedHeight = 40;
+const edgeHandleRadius = 6;
+const edgeHit = edgeHandleRadius * 2 + 2;
+const edgeInset = 6;
+
+export function areaResizeCursor(dir) {
+  switch (dir) {
+    case "l":
+    case "r":
+      return "ew-resize";
+    case "t":
+    case "b":
+      return "ns-resize";
+    case "tr":
+    case "bl":
+      return "nesw-resize";
+    default:
+      return "nwse-resize";
+  }
+}
 
 export default memo(function Area({
   data,
@@ -25,15 +45,26 @@ export default memo(function Area({
 }) {
   const { t } = useTranslation();
   const ref = useRef(null);
+  const detachResizeRef = useRef(null);
+  const [resizing, setResizing] = useState(false);
+  const [resizeDir, setResizeDir] = useState(null);
 
   const isHovered = useHover(ref);
+  const { pointer } = useCanvas();
   const { layout } = useLayout();
   const { settings } = useSettings();
   const { toggleAreaHidden } = useAreaMembership();
   const { selectedElement, setSelectedElement, bulkSelectedElements } =
     useSelect();
 
+  useEffect(() => () => detachResizeRef.current?.(), []);
+
   const handleResize = (e, dir) => {
+    if (!e.isPrimary) return;
+    e.stopPropagation();
+    setResizing(true);
+    setResizeDir(dir);
+    pointer.setStyle(areaResizeCursor(dir));
     setResize({ id: data.id, dir: dir });
     setInitDimensions({
       x: data.x,
@@ -41,6 +72,21 @@ export default memo(function Area({
       width: data.width,
       height: data.height,
     });
+
+    const stop = () => {
+      detachResizeRef.current?.();
+      detachResizeRef.current = null;
+      setResizing(false);
+      setResizeDir(null);
+      pointer.setStyle("default");
+    };
+    detachResizeRef.current?.();
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+    detachResizeRef.current = () => {
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+    };
   };
 
   const edit = () => {
@@ -62,7 +108,8 @@ export default memo(function Area({
     );
   }, [selectedElement, data, bulkSelectedElements]);
 
-  const borderClass = isHovered
+  const engaged = isHovered || resizing;
+  const borderClass = engaged
     ? "border-dashed border-blue-500"
     : isSelected
       ? "border-blue-500"
@@ -115,11 +162,17 @@ export default memo(function Area({
       >
         <div
           className={`w-full h-full p-2 rounded cursor-move border-2 ${borderClass}`}
-          style={{ backgroundColor: `${data.color}66` }}
+          style={{
+            backgroundColor: `${data.color}66`,
+            cursor: resizing ? areaResizeCursor(resizeDir) : undefined,
+          }}
           onDoubleClick={edit}
         >
           <div className="flex justify-between gap-1 w-full">
-            <div className="text-color select-none overflow-hidden text-ellipsis">
+            <div
+              className="text-color select-none overflow-hidden text-ellipsis font-semibold"
+              style={{ fontSize: "2em", lineHeight: 1.2 }}
+            >
               {data.name}
             </div>
             {isHovered && (
@@ -135,53 +188,116 @@ export default memo(function Area({
           </div>
         </div>
       </foreignObject>
-      {isHovered && (
-        <>
-          <circle
-            cx={data.x}
-            cy={data.y}
-            r={6}
-            fill={settings.mode === "light" ? "white" : "rgb(28, 31, 35)"}
-            stroke="#5891db"
-            strokeWidth={2}
-            cursor="nwse-resize"
-            onPointerDown={(e) => e.isPrimary && handleResize(e, "tl")}
-          />
-          <circle
-            cx={data.x + data.width}
-            cy={data.y}
-            r={6}
-            fill={settings.mode === "light" ? "white" : "rgb(28, 31, 35)"}
-            stroke="#5891db"
-            strokeWidth={2}
-            cursor="nesw-resize"
-            onPointerDown={(e) => e.isPrimary && handleResize(e, "tr")}
-          />
-          <circle
-            cx={data.x}
-            cy={data.y + data.height}
-            r={6}
-            fill={settings.mode === "light" ? "white" : "rgb(28, 31, 35)"}
-            stroke="#5891db"
-            strokeWidth={2}
-            cursor="nesw-resize"
-            onPointerDown={(e) => e.isPrimary && handleResize(e, "bl")}
-          />
-          <circle
-            cx={data.x + data.width}
-            cy={data.y + data.height}
-            r={6}
-            fill={settings.mode === "light" ? "white" : "rgb(28, 31, 35)"}
-            stroke="#5891db"
-            strokeWidth={2}
-            cursor="nwse-resize"
-            onPointerDown={(e) => e.isPrimary && handleResize(e, "br")}
-          />
-        </>
+      {!layout.readOnly && (
+        <AreaResizeHandles
+          data={data}
+          visible={engaged}
+          fill={settings.mode === "light" ? "white" : "rgb(28, 31, 35)"}
+          onResize={handleResize}
+        />
       )}
     </g>
   );
 });
+
+function AreaResizeHandles({ data, visible, fill, onResize }) {
+  const edges = [
+    {
+      dir: "l",
+      cursor: "ew-resize",
+      x: data.x - edgeHit / 2,
+      y: data.y + edgeInset,
+      width: edgeHit,
+      height: Math.max(0, data.height - edgeInset * 2),
+      cx: data.x,
+      cy: data.y + data.height / 2,
+    },
+    {
+      dir: "r",
+      cursor: "ew-resize",
+      x: data.x + data.width - edgeHit / 2,
+      y: data.y + edgeInset,
+      width: edgeHit,
+      height: Math.max(0, data.height - edgeInset * 2),
+      cx: data.x + data.width,
+      cy: data.y + data.height / 2,
+    },
+    {
+      dir: "t",
+      cursor: "ns-resize",
+      x: data.x + edgeInset,
+      y: data.y - edgeHit / 2,
+      width: Math.max(0, data.width - edgeInset * 2),
+      height: edgeHit,
+      cx: data.x + data.width / 2,
+      cy: data.y,
+    },
+    {
+      dir: "b",
+      cursor: "ns-resize",
+      x: data.x + edgeInset,
+      y: data.y + data.height - edgeHit / 2,
+      width: Math.max(0, data.width - edgeInset * 2),
+      height: edgeHit,
+      cx: data.x + data.width / 2,
+      cy: data.y + data.height,
+    },
+  ];
+  const corners = [
+    { dir: "tl", cx: data.x, cy: data.y, cursor: "nwse-resize" },
+    { dir: "tr", cx: data.x + data.width, cy: data.y, cursor: "nesw-resize" },
+    { dir: "bl", cx: data.x, cy: data.y + data.height, cursor: "nesw-resize" },
+    {
+      dir: "br",
+      cx: data.x + data.width,
+      cy: data.y + data.height,
+      cursor: "nwse-resize",
+    },
+  ];
+
+  return (
+    <>
+      {edges.map((edge) => (
+        <g key={edge.dir}>
+          {visible && (
+            <circle
+              cx={edge.cx}
+              cy={edge.cy}
+              r={edgeHandleRadius}
+              fill={fill}
+              stroke="#5891db"
+              strokeWidth={2}
+              className="pointer-events-none"
+            />
+          )}
+          <rect
+            x={edge.x}
+            y={edge.y}
+            width={edge.width}
+            height={edge.height}
+            fill="transparent"
+            style={{ cursor: edge.cursor, touchAction: "none" }}
+            onPointerDown={(e) => onResize(e, edge.dir)}
+          />
+        </g>
+      ))}
+      {visible &&
+        corners.map((corner) => (
+          <circle
+            key={corner.dir}
+            cx={corner.cx}
+            cy={corner.cy}
+            r={edgeHandleRadius}
+            fill={fill}
+            stroke="#5891db"
+            strokeWidth={2}
+            style={{ cursor: corner.cursor }}
+            onPointerDown={(e) => onResize(e, corner.dir)}
+          />
+        ))}
+    </>
+  );
+}
 
 export function AreaEditSheet() {
   const { selectedElement, setSelectedElement } = useSelect();

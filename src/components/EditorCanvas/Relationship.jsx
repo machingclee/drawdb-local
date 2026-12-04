@@ -17,6 +17,7 @@ import {
   classMultiplicityOptions,
   classRelationshipLabelColor,
   isClassRelationship,
+  RelationshipKind,
   tableBorderColor,
 } from "../../data/constants";
 import {
@@ -123,17 +124,27 @@ const RelationshipPath = memo(function RelationshipPath({
   const { t } = useTranslation();
   const classRelation = isClassRelationship(data);
   const kind = data.kind ?? "fk";
+  const showMultiplicity = kind !== RelationshipKind.INHERITANCE;
 
   const changeKind = (value) => {
     if (layout.readOnly || value === kind) return;
+    const toInheritance = value === RelationshipKind.INHERITANCE;
+    const undo = { kind };
+    const redo = { kind: value };
+    if (toInheritance) {
+      undo.startLabel = data.startLabel ?? "";
+      undo.endLabel = data.endLabel ?? "";
+      redo.startLabel = "";
+      redo.endLabel = "";
+    }
     setUndoStack((prev) => [
       ...prev,
       {
         action: Action.EDIT,
         element: ObjectType.RELATIONSHIP,
         rid: data.id,
-        undo: { kind },
-        redo: { kind: value },
+        undo,
+        redo,
         message: t("edit_relationship", {
           refName: data.name,
           extra: "[kind]",
@@ -141,7 +152,7 @@ const RelationshipPath = memo(function RelationshipPath({
       },
     ]);
     setRedoStack([]);
-    updateRelationship(data.id, { kind: value });
+    updateRelationship(data.id, redo);
   };
 
   const changeMultiplicity = (key, value) => {
@@ -290,8 +301,8 @@ const RelationshipPath = memo(function RelationshipPath({
     setLabelLayout(
       buildMultiplicityLayout(path, {
         kind,
-        startLabel: data.startLabel,
-        endLabel: data.endLabel,
+        startLabel: showMultiplicity ? data.startLabel : "",
+        endLabel: showMultiplicity ? data.endLabel : "",
         fontFamily,
       }),
     );
@@ -301,6 +312,7 @@ const RelationshipPath = memo(function RelationshipPath({
     pathValues,
     classRelation,
     kind,
+    showMultiplicity,
     data.startLabel,
     data.endLabel,
   ]);
@@ -396,8 +408,8 @@ const RelationshipPath = memo(function RelationshipPath({
               color={relationColor}
               labelColor={relationLabelColor}
               labels={labelLayout?.anchors}
-              startLabel={data.startLabel}
-              endLabel={data.endLabel}
+              startLabel={showMultiplicity ? data.startLabel : ""}
+              endLabel={showMultiplicity ? data.endLabel : ""}
             />
           )}
       {menuOpen &&
@@ -457,34 +469,50 @@ const RelationshipPath = memo(function RelationshipPath({
               style={{ left: menuPos.x, top: menuPos.y }}
               onPointerDown={(e) => e.stopPropagation()}
             >
-              <div className="text-xs font-semibold mb-1">Multiplicities</div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <div className="text-xs opacity-70 mb-1">Start</div>
-                  <Select
-                    size="small"
-                    className="w-full"
-                    disabled={layout.readOnly}
-                    value={data.startLabel ?? ""}
-                    optionList={classMultiplicityOptions(data.startLabel)}
-                    onChange={(value) =>
-                      changeMultiplicity("startLabel", value)
-                    }
-                  />
-                </div>
-                <div>
-                  <div className="text-xs opacity-70 mb-1">End</div>
-                  <Select
-                    size="small"
-                    className="w-full"
-                    disabled={layout.readOnly}
-                    value={data.endLabel ?? ""}
-                    optionList={classMultiplicityOptions(data.endLabel)}
-                    onChange={(value) => changeMultiplicity("endLabel", value)}
-                  />
-                </div>
+              {showMultiplicity && (
+                <>
+                  <div className="text-xs font-semibold mb-1">
+                    Multiplicities
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <div className="text-xs opacity-70 mb-1">
+                        {t("whole_end")}
+                      </div>
+                      <Select
+                        size="small"
+                        className="w-full"
+                        disabled={layout.readOnly}
+                        value={data.endLabel ?? ""}
+                        optionList={classMultiplicityOptions(data.endLabel)}
+                        onChange={(value) =>
+                          changeMultiplicity("endLabel", value)
+                        }
+                      />
+                    </div>
+                    <div>
+                      <div className="text-xs opacity-70 mb-1">
+                        {t("part_end")}
+                      </div>
+                      <Select
+                        size="small"
+                        className="w-full"
+                        disabled={layout.readOnly}
+                        value={data.startLabel ?? ""}
+                        optionList={classMultiplicityOptions(data.startLabel)}
+                        onChange={(value) =>
+                          changeMultiplicity("startLabel", value)
+                        }
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+              <div
+                className={`text-xs font-semibold mb-1 ${showMultiplicity ? "mt-3" : ""}`}
+              >
+                Kind
               </div>
-              <div className="text-xs font-semibold mt-3 mb-1">Kind</div>
               <Select
                 size="small"
                 className="w-full"

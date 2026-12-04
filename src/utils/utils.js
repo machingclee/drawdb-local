@@ -1,6 +1,8 @@
 import {
+  tableFieldFontSize,
   tableFieldHeight,
   tableHeaderHeight,
+  tableTitleFontSize,
   tableColorStripHeight,
   tableWidth as defaultTableWidth,
   minTableWidth,
@@ -69,20 +71,31 @@ const FIELD_COMMENT_INSET = TABLE_COMMENT_INSET + 12;
 const FIELD_BORDER_WIDTH = 1;
 
 const commentHeightCache = new Map();
-let commentMeasureCtx = null;
+const measureCtxByFont = new Map();
 
-function getCommentMeasureCtx() {
-  if (commentMeasureCtx) return commentMeasureCtx;
-  const ctx = document.createElement("canvas").getContext("2d");
-  const bodyFont =
-    window.getComputedStyle(document.body).fontFamily || "sans-serif";
-  ctx.font = `12px ${bodyFont}`;
-  commentMeasureCtx = ctx;
+function getMeasureCtx(font) {
+  let ctx = measureCtxByFont.get(font);
+  if (ctx) return ctx;
+  ctx = document.createElement("canvas").getContext("2d");
+  ctx.font = font;
+  measureCtxByFont.set(font, ctx);
   return ctx;
 }
 
-function countWrappedLines(comment, contentWidth, maxLines) {
-  const ctx = getCommentMeasureCtx();
+function measureFont(fontSize, weight = 400) {
+  const bodyFont =
+    window.getComputedStyle(document.body).fontFamily || "sans-serif";
+  return `${weight} ${fontSize}px ${bodyFont}`;
+}
+
+function countWrappedLines(
+  comment,
+  contentWidth,
+  maxLines,
+  fontSize = 12,
+  weight = 400,
+) {
+  const ctx = getMeasureCtx(measureFont(fontSize, weight));
   const spaceWidth = ctx.measureText(" ").width;
   const paragraphs = comment.split("\n");
   let lines = 0;
@@ -156,9 +169,74 @@ export function getCommentHeight(
   return height;
 }
 
+// Room taken beside the name: card border, row padding, the relationship
+// dot, and the note icon. A primary key adds its icon. Editing hides those
+// controls, so the text uses the full row.
+const FIELD_NAME_EDIT_CHROME = 24;
+const FIELD_NAME_REST_CHROME = 104;
+const FIELD_NAME_KEY_CHROME = 20;
+const FIELD_NAME_LINE = 22;
+const TITLE_LINE = 24;
+const TITLE_CHROME = 96;
+
+export function fieldNameContentWidth(
+  containerWidth,
+  { editing = false, primary = false } = {},
+) {
+  const chrome = editing
+    ? FIELD_NAME_EDIT_CHROME
+    : FIELD_NAME_REST_CHROME + (primary ? FIELD_NAME_KEY_CHROME : 0);
+  return Math.max(48, containerWidth - chrome);
+}
+
+/** Height of wrapping text, never shorter than one table row or header. */
+export function getWrappedBlockHeight(
+  text,
+  contentWidth,
+  { fontSize, lineHeight, minHeight, weight = 400, maxLines = 80 } = {},
+) {
+  const lines = countWrappedLines(
+    String(text ?? ""),
+    Math.max(1, contentWidth),
+    maxLines,
+    fontSize,
+    weight,
+  );
+  const pad = Math.max(0, minHeight - lineHeight);
+  return Math.max(minHeight, lines * lineHeight + pad);
+}
+
+export function getFieldTextHeight(text, containerWidth, options = {}) {
+  return getWrappedBlockHeight(
+    text,
+    fieldNameContentWidth(containerWidth, options),
+    {
+      fontSize: tableFieldFontSize,
+      lineHeight: FIELD_NAME_LINE,
+      minHeight: tableFieldHeight,
+    },
+  );
+}
+
+export function getTableTitleHeight(name, containerWidth) {
+  return getWrappedBlockHeight(
+    name || " ",
+    Math.max(48, containerWidth - TITLE_CHROME),
+    {
+      fontSize: tableTitleFontSize,
+      lineHeight: TITLE_LINE,
+      minHeight: tableHeaderHeight,
+      weight: 700,
+      maxLines: 8,
+    },
+  );
+}
+
 export function getFieldHeight(field, containerWidth, showComments = true) {
   return (
-    tableFieldHeight +
+    getFieldTextHeight(field?.name, containerWidth, {
+      primary: field?.primary,
+    }) +
     FIELD_BORDER_WIDTH +
     getCommentHeight(
       field?.comment,
@@ -265,7 +343,7 @@ export function getTableHeight(table, showComments = true, relatedFieldKeys) {
 
   return (
     getFieldsTotalHeight(visibleFields, width, showComments) +
-    tableHeaderHeight +
+    getTableTitleHeight(table.name, width) +
     tableColorStripHeight +
     getCommentHeight(table.comment, width, showComments)
   );

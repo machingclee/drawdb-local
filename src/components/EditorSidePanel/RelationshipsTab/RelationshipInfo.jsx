@@ -14,9 +14,11 @@ import {
   Action,
   ObjectType,
   defaultRelationshipColor,
+  classEndpoints,
   classRelationshipKinds,
   classMultiplicityOptions,
   isClassRelationship,
+  RelationshipKind,
   relationshipKindLabels,
 } from "../../../data/constants";
 import { useDiagram, useLayout, useUndoRedo } from "../../../hooks";
@@ -70,6 +72,7 @@ export default function RelationshipInfo({ data }) {
     setRedoStack([]);
   };
 
+  const classEnds = useMemo(() => classEndpoints(data), [data]);
   const startTable = useMemo(
     () => tables.find((tb) => tb.id === data.startTableId),
     [tables, data.startTableId],
@@ -77,6 +80,14 @@ export default function RelationshipInfo({ data }) {
   const endTable = useMemo(
     () => tables.find((tb) => tb.id === data.endTableId),
     [tables, data.endTableId],
+  );
+  const wholeTable = useMemo(
+    () => tables.find((tb) => tb.id === classEnds.from),
+    [tables, classEnds.from],
+  );
+  const partTable = useMemo(
+    () => tables.find((tb) => tb.id === classEnds.to),
+    [tables, classEnds.to],
   );
 
   const pairs = useMemo(() => getRelationshipFields(data), [data]);
@@ -195,14 +206,23 @@ export default function RelationshipInfo({ data }) {
 
   const changeClassKind = (value) => {
     if (layout.readOnly || value === data.kind) return;
+    const toInheritance = value === RelationshipKind.INHERITANCE;
+    const undo = { kind: data.kind };
+    const redo = { kind: value };
+    if (toInheritance) {
+      undo.startLabel = data.startLabel ?? "";
+      undo.endLabel = data.endLabel ?? "";
+      redo.startLabel = "";
+      redo.endLabel = "";
+    }
     setUndoStack((prev) => [
       ...prev,
       {
         action: Action.EDIT,
         element: ObjectType.RELATIONSHIP,
         rid: data.id,
-        undo: { kind: data.kind },
-        redo: { kind: value },
+        undo,
+        redo,
         message: t("edit_relationship", {
           refName: data.name,
           extra: "[kind]",
@@ -210,7 +230,7 @@ export default function RelationshipInfo({ data }) {
       },
     ]);
     setRedoStack([]);
-    updateRelationship(data.id, { kind: value });
+    updateRelationship(data.id, redo);
   };
 
   const changeClassMultiplicity = (key, value) => {
@@ -235,17 +255,21 @@ export default function RelationshipInfo({ data }) {
     updateRelationship(data.id, { [key]: value });
   };
 
-  // A class relation is drawn from the whole (start) table to the part (end)
-  // table, so swapping flips both the endpoints and their multiplicities.
+  // `from` is the parent and `to` is the child. Swapping exchanges both, and
+  // the line's start and end follow so the marker stays on the parent.
   const swapEnds = () => {
     if (layout.readOnly) return;
     const redo = {
-      startTableId: data.endTableId,
-      endTableId: data.startTableId,
+      from: classEnds.to,
+      to: classEnds.from,
+      startTableId: classEnds.from,
+      endTableId: classEnds.to,
       startLabel: data.endLabel ?? "",
       endLabel: data.startLabel ?? "",
     };
     const undo = {
+      from: classEnds.from,
+      to: classEnds.to,
       startTableId: data.startTableId,
       endTableId: data.endTableId,
       startLabel: data.startLabel ?? "",
@@ -350,11 +374,11 @@ export default function RelationshipInfo({ data }) {
           <div className="flex justify-between items-center mb-1">
             <div className="me-3">
               <span className="font-semibold">{t("whole_end")}: </span>
-              {startTableName}
+              {wholeTable?.name ?? ""}
             </div>
             <div className="mx-1">
               <span className="font-semibold">{t("part_end")}: </span>
-              {endTableName}
+              {partTable?.name ?? ""}
             </div>
           </div>
 
@@ -370,36 +394,40 @@ export default function RelationshipInfo({ data }) {
             onChange={changeClassKind}
           />
 
-          <Row gutter={6} className="my-3">
-            <Col span={12}>
-              <div className="font-semibold">{t("whole_multiplicity")}: </div>
-              <Select
-                optionList={classMultiplicityOptions(
-                  data.startLabel,
-                  t("multiplicity_none"),
-                )}
-                value={data.startLabel ?? ""}
-                className="w-full"
-                disabled={layout.readOnly}
-                onChange={(value) =>
-                  changeClassMultiplicity("startLabel", value)
-                }
-              />
-            </Col>
-            <Col span={12}>
-              <div className="font-semibold">{t("part_multiplicity")}: </div>
-              <Select
-                optionList={classMultiplicityOptions(
-                  data.endLabel,
-                  t("multiplicity_none"),
-                )}
-                value={data.endLabel ?? ""}
-                className="w-full"
-                disabled={layout.readOnly}
-                onChange={(value) => changeClassMultiplicity("endLabel", value)}
-              />
-            </Col>
-          </Row>
+          {data.kind !== RelationshipKind.INHERITANCE && (
+            <Row gutter={6} className="my-3">
+              <Col span={12}>
+                <div className="font-semibold">{t("whole_multiplicity")}: </div>
+                <Select
+                  optionList={classMultiplicityOptions(
+                    data.endLabel,
+                    t("multiplicity_none"),
+                  )}
+                  value={data.endLabel ?? ""}
+                  className="w-full"
+                  disabled={layout.readOnly}
+                  onChange={(value) =>
+                    changeClassMultiplicity("endLabel", value)
+                  }
+                />
+              </Col>
+              <Col span={12}>
+                <div className="font-semibold">{t("part_multiplicity")}: </div>
+                <Select
+                  optionList={classMultiplicityOptions(
+                    data.startLabel,
+                    t("multiplicity_none"),
+                  )}
+                  value={data.startLabel ?? ""}
+                  className="w-full"
+                  disabled={layout.readOnly}
+                  onChange={(value) =>
+                    changeClassMultiplicity("startLabel", value)
+                  }
+                />
+              </Col>
+            </Row>
+          )}
         </>
       ) : (
         <>

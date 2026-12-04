@@ -2,6 +2,47 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { DB } from "../data/constants";
 import { db } from "../data/db";
+import { preferredDiagramSource } from "./diagramSync";
+
+// Filesystem mtime and content of the last version we loaded or wrote.
+// A newer mtime whose content differs is an external edit (git discard,
+// checkout, another editor) and must replace this cache instead of the
+// other way around.
+const syncedFileMtime = new Map();
+const syncedContentKey = new Map();
+let diskRevision = 0;
+
+export function currentDiskRevision() {
+  return diskRevision;
+}
+
+function bumpDiskRevision() {
+  diskRevision += 1;
+}
+
+export function diagramContentKey(diagram) {
+  const copy = toDiskDiagram(diagram);
+  delete copy.lastModified;
+  return JSON.stringify(copy);
+}
+
+function noteSyncedFile(diagramId, modifiedAt, contentKey) {
+  const mtime = Number(modifiedAt);
+  if (diagramId && Number.isFinite(mtime) && mtime > 0) {
+    syncedFileMtime.set(diagramId, mtime);
+  }
+  if (diagramId && contentKey) {
+    syncedContentKey.set(diagramId, contentKey);
+  }
+}
+
+export function isDiagramFileChanged(error) {
+  if (!error) return false;
+  if (error.error === "diagram_file_changed") return true;
+  const issues = Array.isArray(error.issues) ? error.issues.join(" ") : "";
+  const message = `${error.message || ""} ${issues} ${String(error)}`;
+  return message.includes("diagram_file_changed");
+}
 
 export function isTauri() {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -128,6 +169,73 @@ export function toDiskDiagram(diagram) {
   };
 }
 
+function timeOf(value) {
+  const time = new Date(value).getTime();
+  return Number.isFinite(time) ? time : 0;
+}
+
+async function upsertCachedDiagram(diagram) {
+  const record = {
+    diagramId: diagram.diagramId,
+    database: diagram.database,
+    name: diagram.name,
+    gistId: diagram.gistId ?? "",
+    loadedFromGistId: diagram.loadedFromGistId ?? "",
+    lastModified: diagram.lastModified,
+    tables: diagram.tables,
+    references: diagram.references,
+    notes: diagram.notes,
+    areas: diagram.areas,
+    views: diagram.views,
+    sqlHeader: diagram.sqlHeader ?? "",
+    pan: diagram.pan,
+    zoom: diagram.zoom,
+    enums: diagram.enums ?? [],
+    types: diagram.types ?? [],
+  };
+  const updated = await db.diagrams
+    .where("diagramId")
+    .equals(diagram.diagramId)
+    .modify(record);
+  if (updated === 0) await db.diagrams.add(record);
+}
+
+async function readDiskDiagram(diagramId) {
+  if (!isTauri() || !diagramId) return null;
+  try {
+    const entry = await invoke("read_diagram", { id: diagramId });
+    const diagram = fromDiskDiagram(entry?.data);
+    if (!diagram) return null;
+    return { diagram, modifiedAt: Number(entry.modifiedAt) || 0 };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Read the workspace file when its contents changed outside this process.
+ * A newer mtime with the same diagram we last saved (for example `touch`)
+ * is recorded and returns null, so unsaved canvas edits are kept.
+ * Returns the disk diagram when the file itself has different content.
+ */
+export async function pullExternalDiagram(diagramId) {
+  const disk = await readDiskDiagram(diagramId);
+  if (!disk) return null;
+  const knownMtime = syncedFileMtime.get(diagramId) ?? 0;
+  if (disk.modifiedAt <= knownMtime) return null;
+
+  const diskKey = diagramContentKey(disk.diagram);
+  if (diskKey === syncedContentKey.get(diagramId)) {
+    noteSyncedFile(diagramId, disk.modifiedAt, diskKey);
+    return null;
+  }
+
+  bumpDiskRevision();
+  noteSyncedFile(diagramId, disk.modifiedAt, diskKey);
+  await upsertCachedDiagram(disk.diagram);
+  return disk.diagram;
+}
+
 export async function hydrateWorkspace() {
   if (!isTauri()) return { loaded: 0, recovered: 0, latestId: null };
 
@@ -135,7 +243,11 @@ export async function hydrateWorkspace() {
   const diskById = new Map();
   for (const entry of stored) {
     const diagram = fromDiskDiagram(entry.data);
-    if (diagram) diskById.set(diagram.diagramId, diagram);
+    if (!diagram) continue;
+    diskById.set(diagram.diagramId, {
+      diagram,
+      modifiedAt: Number(entry.modifiedAt) || 0,
+    });
   }
 
   const cached = await db.diagrams.toArray();
@@ -156,37 +268,53 @@ export async function hydrateWorkspace() {
   let loaded = 0;
   let recovered = 0;
 
-  for (const diagram of diskById.values()) {
+  for (const { diagram, modifiedAt } of diskById.values()) {
     const existing = cachedById.get(diagram.diagramId);
+    const diskKey = diagramContentKey(diagram);
     if (!existing) {
-      await db.diagrams.add(diagram);
+      await upsertCachedDiagram(diagram);
+      noteSyncedFile(diagram.diagramId, modifiedAt, diskKey);
       loaded += 1;
       continue;
     }
 
-    const diskTime = new Date(diagram.lastModified).getTime();
-    const localTime = new Date(existing.lastModified).getTime();
-    if (localTime > diskTime) {
-      // The last disk write was missed (the app was closed during the
-      // debounce, or the file was not writable). Keep the local copy and try
-      // to catch the workspace up so the next launch starts from the same
-      // state.
-      try {
-        await persistDiagram(existing);
-      } catch (error) {
-        console.warn(
-          "Could not catch the workspace up with local changes:",
-          error,
-        );
+    const source = preferredDiagramSource({
+      diskModifiedAt: modifiedAt,
+      diskLastModified: timeOf(diagram.lastModified),
+      cacheLastModified: timeOf(existing.lastModified),
+    });
+    const cacheKey = diagramContentKey(existing);
+
+    if (source === "cache") {
+      // Base the write on the file's current mtime so an external change that
+      // landed after list_diagrams is rejected instead of overwritten.
+      noteSyncedFile(diagram.diagramId, modifiedAt, null);
+      if (cacheKey !== diskKey) {
+        try {
+          await persistDiagram(existing);
+          recovered += 1;
+        } catch (error) {
+          if (isDiagramFileChanged(error)) {
+            const external = await pullExternalDiagram(diagram.diagramId);
+            if (external) loaded += 1;
+          } else {
+            console.warn(
+              "Could not catch the workspace up with local changes:",
+              error,
+            );
+          }
+        }
+      } else {
+        noteSyncedFile(diagram.diagramId, modifiedAt, cacheKey);
       }
-      recovered += 1;
-    } else if (diskTime > localTime) {
-      await db.diagrams
-        .where("diagramId")
-        .equals(diagram.diagramId)
-        .modify(diagram);
+      continue;
+    }
+
+    if (source === "disk" && cacheKey !== diskKey) {
+      await upsertCachedDiagram(diagram);
       loaded += 1;
     }
+    noteSyncedFile(diagram.diagramId, modifiedAt, diskKey);
   }
 
   const latest = await db.diagrams.orderBy("lastModified").last();
@@ -209,9 +337,22 @@ export async function prepareWorkspace() {
   return result;
 }
 
-export async function persistDiagram(diagram) {
+export async function persistDiagram(diagram, revision = diskRevision) {
   if (!isTauri() || !diagram?.diagramId) return;
-  await invoke("write_diagram", { diagram: toDiskDiagram(diagram) });
+  if (revision !== diskRevision) return;
+  const baseModifiedAt = syncedFileMtime.has(diagram.diagramId)
+    ? syncedFileMtime.get(diagram.diagramId)
+    : null;
+  const written = await invoke("write_diagram", {
+    diagram: toDiskDiagram(diagram),
+    baseModifiedAt,
+  });
+  if (revision !== diskRevision) return;
+  noteSyncedFile(
+    diagram.diagramId,
+    written?.modifiedAt,
+    diagramContentKey(diagram),
+  );
 }
 
 export async function deleteWorkspaceDiagram(diagramId) {

@@ -35,6 +35,7 @@ pub fn run() {
             commands::set_workspace,
             commands::use_default_workspace,
             commands::list_diagrams,
+            commands::read_diagram,
             commands::write_diagram,
             commands::delete_diagram,
             commands::reveal_workspace,

@@ -42,7 +42,13 @@ import {
   readDismissedBanners,
   addDismissedBanner,
 } from "../utils/dismissedBanners";
-import { persistDiagram } from "../utils/workspace";
+import {
+  persistDiagram,
+  pullExternalDiagram,
+  currentDiskRevision,
+  isDiagramFileChanged,
+  diagramContentKey,
+} from "../utils/workspace";
 
 export const IdContext = createContext({
   gistId: "",
@@ -134,6 +140,62 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
       transform,
       enums,
       types,
+    ],
+  );
+
+  const adoptExternalDiagram = useCallback(
+    async (diagramId) => {
+      const fresh = await pullExternalDiagram(diagramId);
+      if (!fresh) return false;
+      // Navigation won the race. The cache already matches the file; don't
+      // write the canvas we were leaving back over it.
+      if (loadedIdRef.current !== diagramId) return true;
+      if (
+        diagramContentKey(fresh) ===
+        diagramContentKey(buildCloudPayload(diagramId))
+      ) {
+        return true;
+      }
+      setDatabase(fresh.database || DB.GENERIC);
+      setGistId(fresh.gistId ?? "");
+      setLoadedFromGistId(fresh.loadedFromGistId ?? "");
+      setTitle(fresh.name);
+      setTables(fresh.tables ?? []);
+      setRelationships(fresh.references ?? []);
+      setAreas(fresh.areas ?? []);
+      setNotes(fresh.notes ?? []);
+      setTransform({
+        pan: fresh.pan ?? { x: 0, y: 0 },
+        zoom: fresh.zoom ?? 1,
+      });
+      setTypes(fresh.types ?? []);
+      setEnums(fresh.enums ?? []);
+      setViews(fresh.views ?? []);
+      setSqlHeader(fresh.sqlHeader ?? "");
+      setUndoStack([]);
+      setRedoStack([]);
+      setDiagramSource("local");
+      setLayout((prev) => ({ ...prev, readOnly: false }));
+      Toast.warning(
+        "The diagram file changed on disk, so the canvas was reloaded from that file.",
+      );
+      return true;
+    },
+    [
+      buildCloudPayload,
+      setDatabase,
+      setTables,
+      setRelationships,
+      setAreas,
+      setNotes,
+      setTransform,
+      setTypes,
+      setEnums,
+      setViews,
+      setSqlHeader,
+      setUndoStack,
+      setRedoStack,
+      setLayout,
     ],
   );
 
@@ -251,15 +313,33 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
     if (!loadedDiagramId || loadedDiagramId === "blank" || isTemplate) return;
     if (cloudOnly && diagramSource !== "local") return;
 
+    const revision = currentDiskRevision();
     const timer = window.setTimeout(() => {
       const diagram = buildCloudPayload(loadedDiagramId);
-      persistDiagram(diagram)
-        .then(() => {
-          diskSaveErrorRef.current = false;
-          setLastSaved(new Date().toLocaleString());
-          setSaveState(State.SAVED);
-        })
-        .catch((error) => {
+      const markSaved = () => {
+        diskSaveErrorRef.current = false;
+        setLastSaved(new Date().toLocaleString());
+        setSaveState(State.SAVED);
+      };
+      persistDiagram(diagram, revision)
+        .then(markSaved)
+        .catch(async (error) => {
+          if (isDiagramFileChanged(error)) {
+            const reloaded = await adoptExternalDiagram(loadedDiagramId);
+            if (reloaded) {
+              markSaved();
+              return;
+            }
+            try {
+              // The file's mtime moved but the diagram body is still the
+              // version we saved. Write this edit now that the base is current.
+              await persistDiagram(diagram, currentDiskRevision());
+              markSaved();
+              return;
+            } catch (retryError) {
+              error = retryError;
+            }
+          }
           const message = error?.error || error?.message || String(error);
           if (!diskSaveErrorRef.current) {
             Toast.error(`Local file save failed: ${message}`);
@@ -277,6 +357,7 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
     isTemplate,
     cloudOnly,
     diagramSource,
+    adoptExternalDiagram,
     setLastSaved,
     setSaveState,
   ]);
@@ -287,21 +368,33 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
     if (!loadedDiagramId || loadedDiagramId === "blank" || isTemplate) return;
     if (cloudOnly && diagramSource !== "local") return;
 
+    const revision = currentDiskRevision();
     const flush = () => {
-      persistDiagram(buildCloudPayload(loadedDiagramId)).catch((error) =>
-        console.warn("local workspace flush failed:", error),
+      persistDiagram(buildCloudPayload(loadedDiagramId), revision).catch(
+        (error) => {
+          if (isDiagramFileChanged(error)) return;
+          console.warn("local workspace flush failed:", error);
+        },
+      );
+    };
+    const onFocus = () => {
+      adoptExternalDiagram(loadedDiagramId).catch((error) =>
+        console.warn("could not reload the diagram file:", error),
       );
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden") flush();
+      else onFocus();
     };
 
     window.addEventListener("pagehide", flush);
     window.addEventListener("beforeunload", flush);
+    window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       window.removeEventListener("pagehide", flush);
       window.removeEventListener("beforeunload", flush);
+      window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [
@@ -310,6 +403,7 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
     isTemplate,
     cloudOnly,
     diagramSource,
+    adoptExternalDiagram,
   ]);
 
   const moveToCloud = useCallback(async () => {

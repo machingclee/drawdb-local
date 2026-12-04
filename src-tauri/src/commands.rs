@@ -21,6 +21,13 @@ impl CommandError {
             issues: Vec::new(),
         }
     }
+
+    fn file_changed() -> Self {
+        Self {
+            error: "diagram_file_changed".to_string(),
+            issues: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -37,7 +44,14 @@ pub struct WorkspaceInfo {
 pub struct DiskDiagram {
     pub diagram_id: String,
     pub file: String,
+    pub modified_at: u64,
     pub data: Value,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagramWrite {
+    pub modified_at: u64,
 }
 
 fn portable_default_workspace() -> Option<PathBuf> {
@@ -238,6 +252,7 @@ pub fn list_diagrams(state: State<AppState>) -> Result<Vec<DiskDiagram>, Command
         diagrams.push(DiskDiagram {
             diagram_id: diagram_id.to_string(),
             file: path.file_name().and_then(|name| name.to_str()).unwrap_or("").to_string(),
+            modified_at: file_modified_ms(&path),
             data,
         });
     }
@@ -284,6 +299,27 @@ fn diagram_id_in_file(path: &Path) -> Option<String> {
         .map(str::to_string)
 }
 
+fn file_modified_ms(path: &Path) -> u64 {
+    fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0)
+}
+
+fn newest_diagram_file(paths: &[PathBuf]) -> Option<&PathBuf> {
+    paths.iter().max_by_key(|path| file_modified_ms(path))
+}
+
+fn without_last_modified(value: &Value) -> Value {
+    let mut copy = value.clone();
+    if let Some(object) = copy.as_object_mut() {
+        object.remove("lastModified");
+    }
+    copy
+}
+
 fn files_for_diagram(workspace: &Path, id: &str) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(workspace) else {
         return Vec::new();
@@ -300,7 +336,42 @@ fn files_for_diagram(workspace: &Path, id: &str) -> Vec<PathBuf> {
 }
 
 #[tauri::command]
-pub fn write_diagram(state: State<AppState>, diagram: Value) -> Result<(), CommandError> {
+pub fn read_diagram(state: State<AppState>, id: String) -> Result<DiskDiagram, CommandError> {
+    if !valid_diagram_id(&id) {
+        return Err(CommandError::new("Invalid diagram id."));
+    }
+    let workspace = workspace_path(&state)
+        .ok_or_else(|| CommandError::new("Choose a workspace folder first."))?;
+    let files = files_for_diagram(&workspace, &id);
+    let path = newest_diagram_file(&files)
+        .ok_or_else(|| CommandError::new("That diagram is not in the workspace."))?;
+    let text = fs::read_to_string(path)
+        .map_err(|error| CommandError::new(format!("Could not read the diagram: {error}")))?;
+    let data = serde_json::from_str::<Value>(&text)
+        .map_err(|error| CommandError::new(format!("Could not parse the diagram: {error}")))?;
+    let diagram_id = data
+        .get("diagramId")
+        .and_then(Value::as_str)
+        .filter(|diagram_id| valid_diagram_id(diagram_id))
+        .ok_or_else(|| CommandError::new("The diagram file has no diagramId."))?;
+    Ok(DiskDiagram {
+        diagram_id: diagram_id.to_string(),
+        file: path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("")
+            .to_string(),
+        modified_at: file_modified_ms(path),
+        data,
+    })
+}
+
+#[tauri::command]
+pub fn write_diagram(
+    state: State<AppState>,
+    diagram: Value,
+    base_modified_at: Option<u64>,
+) -> Result<DiagramWrite, CommandError> {
     let workspace = workspace_path(&state)
         .ok_or_else(|| CommandError::new("Choose a workspace folder first."))?;
     let diagram_id = diagram
@@ -330,6 +401,26 @@ pub fn write_diagram(state: State<AppState>, diagram: Value) -> Result<(), Comma
     let target = workspace.join(&filename);
 
     let existing = files_for_diagram(&workspace, diagram_id);
+    // Refuse to overwrite a file that changed after we last read or wrote it
+    // (a git discard, checkout, or edit in another program). Skip the write
+    // entirely when the diagram body is already what we would save, so opening
+    // the app does not dirty a discarded file by bumping lastModified.
+    if let Some(current) = newest_diagram_file(&existing) {
+        if let Ok(text) = fs::read_to_string(current) {
+            if let Ok(on_disk) = serde_json::from_str::<Value>(&text) {
+                if without_last_modified(&on_disk) == without_last_modified(&diagram) {
+                    return Ok(DiagramWrite {
+                        modified_at: file_modified_ms(current),
+                    });
+                }
+            }
+        }
+        if let Some(base) = base_modified_at {
+            if file_modified_ms(current) > base {
+                return Err(CommandError::file_changed());
+            }
+        }
+    }
     let temp = workspace.join(format!(
         ".{}.{}.{}.tmp",
         diagram_id,
@@ -351,7 +442,9 @@ pub fn write_diagram(state: State<AppState>, diagram: Value) -> Result<(), Comma
             let _ = fs::remove_file(old);
         }
     }
-    Ok(())
+    Ok(DiagramWrite {
+        modified_at: file_modified_ms(&target),
+    })
 }
 
 #[tauri::command]

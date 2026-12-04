@@ -1,5 +1,18 @@
-import { createContext, useCallback, useMemo, useRef, useState } from "react";
-import { Action, DB, ObjectType, defaultBlue } from "../data/constants";
+import {
+  createContext,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  Action,
+  DB,
+  ObjectType,
+  defaultBlue,
+  normalizeClassRelationship,
+} from "../data/constants";
 import { useTransform, useUndoRedo, useSelect, useCollab } from "../hooks";
 import { Toast } from "@douyinfe/semi-ui";
 import { useTranslation } from "react-i18next";
@@ -15,6 +28,18 @@ export default function DiagramContextProvider({ children }) {
   const [database, setDatabaseRaw] = useState(DB.GENERIC);
   const [tables, setTables] = useState([]);
   const [relationships, setRelationships] = useState([]);
+
+  // Older class relationships only have start and end. `from` is the parent
+  // and `to` is the child; this fills those in without touching foreign keys.
+  useEffect(() => {
+    let changed = false;
+    const next = relationships.map((relationship) => {
+      const normalized = normalizeClassRelationship(relationship);
+      if (normalized !== relationship) changed = true;
+      return normalized;
+    });
+    if (changed) setRelationships(next);
+  }, [relationships]);
   const [sqlHeader, setSqlHeaderRaw] = useState("");
   const { transform } = useTransform();
   const { setUndoStack, setRedoStack } = useUndoRedo();
@@ -72,6 +97,7 @@ export default function DiagramContextProvider({ children }) {
           notNull: true,
           increment: true,
           comment: "",
+          note: "",
           id: nanoid(),
         },
       ],

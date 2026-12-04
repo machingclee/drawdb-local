@@ -1,8 +1,9 @@
-import { tableFieldHeight, tableHeaderHeight } from "../data/constants";
 import {
   getCommentHeight,
   getFieldOffsetY,
+  getFieldTextHeight,
   getTableHeight,
+  getTableTitleHeight,
   getTableWidth,
 } from "./utils";
 import { buildOrthogonalPath } from "./orthogonalPath";
@@ -37,9 +38,16 @@ export function calcPath(r, zoom = 1, showComments = true) {
       startTableWidth,
       showComments,
     ) +
-    tableHeaderHeight +
+    getTableTitleHeight(r.startTable.name, startTableWidth) +
     getCommentHeight(r.startTable.comment, startTableWidth, showComments) +
-    tableFieldHeight / 2;
+    getFieldTextHeight(
+      r.startTable.fields?.[r.startFieldIndex]?.name,
+      startTableWidth,
+      {
+        primary: r.startTable.fields?.[r.startFieldIndex]?.primary,
+      },
+    ) /
+      2;
   let x2 = r.endTable.x;
   let y2 =
     r.endTable.y +
@@ -50,8 +58,15 @@ export function calcPath(r, zoom = 1, showComments = true) {
       showComments,
     ) +
     getCommentHeight(r.endTable.comment, endTableWidth, showComments) +
-    tableHeaderHeight +
-    tableFieldHeight / 2;
+    getTableTitleHeight(r.endTable.name, endTableWidth) +
+    getFieldTextHeight(
+      r.endTable.fields?.[r.endFieldIndex]?.name,
+      endTableWidth,
+      {
+        primary: r.endTable.fields?.[r.endFieldIndex]?.primary,
+      },
+    ) /
+      2;
 
   // Distance the line steps sideways when it has to wrap around a table.
   // Corners themselves are always sharp: the path only ever uses L segments.
@@ -159,10 +174,13 @@ export function calcCompositePath(r, zoom = 1, showComments = true) {
   const endWidth = endTableWidth * zoom;
   const anchorY = (table, index, tableWidth) =>
     table.y +
-    tableHeaderHeight +
+    getTableTitleHeight(table.name, tableWidth) +
     getCommentHeight(table.comment, tableWidth, showComments) +
     getFieldOffsetY(table.fields ?? [], index, tableWidth, showComments) +
-    tableFieldHeight / 2;
+    getFieldTextHeight(table.fields?.[index]?.name, tableWidth, {
+      primary: table.fields?.[index]?.primary,
+    }) /
+      2;
 
   const startYs = r.startFieldIndices.map((i) =>
     anchorY(r.startTable, i, startTableWidth),
