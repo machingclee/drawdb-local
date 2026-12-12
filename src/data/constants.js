@@ -63,10 +63,33 @@ export const relationshipKindLabels = {
 
 // The UML multiplicities offered for a class relationship end. The stored
 // value stays a free string so older diagrams with custom text still render.
-export const classMultiplicities = ["1", "0..1", "0..*", "1..*", "1..*"];
+export const classMultiplicities = ["1", "0..1", "0..*", "1..*"];
 
-export function classMultiplicityOptions(current, noneLabel = "None") {
+// An inheritance (generalization) is 1:1 — a specialization row belongs to
+// exactly one base row — so "1" is the implied default and is not drawn. The
+// only annotation worth offering is the one-to-many case used by physical
+// schemas where one base row is shared by several specialization rows.
+export const inheritanceMultiplicities = ["1..*"];
+
+export function classMultiplicityOptions(current, noneLabel = "None", kind) {
   const value = current ?? "";
+
+  if (kind === RelationshipKind.INHERITANCE) {
+    const options = [
+      // "1" is stored as an empty label: it means "draw nothing".
+      { label: "1", value: "" },
+      ...inheritanceMultiplicities.map((multiplicity) => ({
+        label: multiplicity,
+        value: multiplicity,
+      })),
+    ];
+    // Keep a legacy/custom value selectable instead of silently dropping it.
+    if (value && value !== "1" && !inheritanceMultiplicities.includes(value)) {
+      options.push({ label: value, value });
+    }
+    return options;
+  }
+
   return [
     ...classMultiplicities.map((multiplicity) => ({
       label: multiplicity,
@@ -77,6 +100,15 @@ export function classMultiplicityOptions(current, noneLabel = "None") {
       : []),
     { label: noneLabel, value: "" },
   ];
+}
+
+/**
+ * The label actually drawn for a class relationship end. Inheritance defaults to
+ * 1:1, so a stored "1" (from an older file) means "no label".
+ */
+export function drawnMultiplicity(kind, label) {
+  if (!label) return "";
+  return kind === RelationshipKind.INHERITANCE && label === "1" ? "" : label;
 }
 
 export function isClassRelationship(relationship) {
@@ -106,15 +138,12 @@ export function classEndpoints(relationship) {
 export function normalizeClassRelationship(relationship) {
   if (!isClassRelationship(relationship)) return relationship;
   const { from, to } = classEndpoints(relationship);
-  const inheritance = relationship.kind === RelationshipKind.INHERITANCE;
   const stored =
     relationship.from === from &&
     relationship.to === to &&
     relationship.startTableId === to &&
     relationship.endTableId === from;
-  const labelsNeedClearing =
-    inheritance && (relationship.startLabel || relationship.endLabel);
-  if (stored && !labelsNeedClearing) return relationship;
+  if (stored) return relationship;
   return {
     ...relationship,
     from,
@@ -123,15 +152,37 @@ export function normalizeClassRelationship(relationship) {
     // on `from`. Foreign-key rows keep their own start and end fields.
     startTableId: to,
     endTableId: from,
-    ...(inheritance ? { startLabel: "", endLabel: "" } : {}),
   };
 }
 
 export const Cardinality = {
+  /** No cardinality annotation: the FK edge is drawn as a plain arrow. */
+  NONE: "none",
   ONE_TO_ONE: "one_to_one",
   ONE_TO_MANY: "one_to_many",
   MANY_TO_ONE: "many_to_one",
 };
+
+// A foreign-key edge only annotates the one case the picture cannot show by
+// itself: the referenced row may be shared by several referencing rows. "One to
+// one" is the plain meaning of an FK arrow, so it is not offered — an edge with
+// no annotation is a 1:1. `one_to_many` is just the inverted reading of
+// `many_to_one` (the edge runs start -> end), so it is folded into it.
+export const fkCardinalities = [Cardinality.NONE, Cardinality.MANY_TO_ONE];
+
+/** Folds older FK values into the two the editor offers. */
+export function normalizeFkCardinality(relationship) {
+  if (isClassRelationship(relationship)) return relationship;
+  const cardinality = relationship?.cardinality;
+  if (cardinality === Cardinality.ONE_TO_MANY) {
+    return { ...relationship, cardinality: Cardinality.MANY_TO_ONE };
+  }
+  if (cardinality === Cardinality.ONE_TO_ONE) {
+    // 1:1 is the implied default; drop the redundant annotation.
+    return { ...relationship, cardinality: Cardinality.NONE };
+  }
+  return relationship;
+}
 
 export const Constraint = {
   NONE: "No action",

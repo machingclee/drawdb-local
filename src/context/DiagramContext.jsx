@@ -12,6 +12,7 @@ import {
   ObjectType,
   defaultBlue,
   normalizeClassRelationship,
+  normalizeFkCardinality,
 } from "../data/constants";
 import { useTransform, useUndoRedo, useSelect, useCollab } from "../hooks";
 import { Toast } from "@douyinfe/semi-ui";
@@ -34,7 +35,9 @@ export default function DiagramContextProvider({ children }) {
   useEffect(() => {
     let changed = false;
     const next = relationships.map((relationship) => {
-      const normalized = normalizeClassRelationship(relationship);
+      const normalized = normalizeFkCardinality(
+        normalizeClassRelationship(relationship),
+      );
       if (normalized !== relationship) changed = true;
       return normalized;
     });

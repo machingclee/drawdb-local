@@ -49,7 +49,7 @@ import {
   pngExportPixelRatio,
   keyboardPanStep,
 } from "../../data/constants";
-import jsPDF from "jspdf";
+import { exportDiagramToPdf } from "../../utils/exportAs/pdf";
 import { useHotkeys } from "react-hotkeys-hook";
 import { Validator } from "jsonschema";
 import {
@@ -94,6 +94,11 @@ import { toDBML } from "../../utils/exportAs/dbml";
 import { applyDiagramPlan } from "../../utils/dbml/applyPlan";
 import { diffDiagram } from "../../utils/dbml/diff";
 import { exportSavedData } from "../../utils/exportSavedData";
+import { exportBinaryFile, formatExportFilename } from "../../utils/exportFile";
+import {
+  notifyExportError,
+  notifyExportSuccess,
+} from "../../utils/notifyExport";
 import { nanoid } from "nanoid";
 import {
   getRelatedFieldKeysByTable,
@@ -155,14 +160,14 @@ export default function ControlPanel({
   const [importDb, setImportDb] = useState("");
   const [exportData, setExportData] = useState({
     data: null,
-    filename: `${title}_${new Date().toISOString()}`,
+    filename: formatExportFilename(title),
     extension: "",
   });
 
   const openExportModal = (modalType) => {
     setExportData((prev) => ({
       ...prev,
-      filename: `${title}_${new Date().toISOString()}`,
+      filename: formatExportFilename(title),
     }));
     setModal(modalType);
   };
@@ -1703,28 +1708,38 @@ export default function ControlPanel({
             function: () => {
               toPng(document.getElementById("canvas"), {
                 pixelRatio: pngExportPixelRatio,
-              }).then(function (dataUrl) {
-                setExportData((prev) => ({
-                  ...prev,
-                  data: dataUrl,
-                  extension: "png",
-                }));
-              });
+              })
+                .then(function (dataUrl) {
+                  setExportData((prev) => ({
+                    ...prev,
+                    data: dataUrl,
+                    extension: "png",
+                  }));
+                })
+                .catch(function (err) {
+                  console.error(err);
+                  setModal(MODAL.NONE);
+                  notifyExportError(err, t("oops_smth_went_wrong"));
+                });
               openExportModal(MODAL.IMG);
             },
           },
           {
             name: "JPEG",
             function: () => {
-              toJpeg(document.getElementById("canvas"), { quality: 0.95 }).then(
-                function (dataUrl) {
+              toJpeg(document.getElementById("canvas"), { quality: 0.95 })
+                .then(function (dataUrl) {
                   setExportData((prev) => ({
                     ...prev,
                     data: dataUrl,
                     extension: "jpeg",
                   }));
-                },
-              );
+                })
+                .catch(function (err) {
+                  console.error(err);
+                  setModal(MODAL.NONE);
+                  notifyExportError(err, t("oops_smth_went_wrong"));
+                });
               openExportModal(MODAL.IMG);
             },
           },
@@ -1732,15 +1747,19 @@ export default function ControlPanel({
             name: "SVG",
             function: () => {
               const filter = (node) => node.tagName !== "i";
-              toSvg(document.getElementById("canvas"), { filter: filter }).then(
-                function (dataUrl) {
+              toSvg(document.getElementById("canvas"), { filter: filter })
+                .then(function (dataUrl) {
                   setExportData((prev) => ({
                     ...prev,
                     data: dataUrl,
                     extension: "svg",
                   }));
-                },
-              );
+                })
+                .catch(function (err) {
+                  console.error(err);
+                  setModal(MODAL.NONE);
+                  notifyExportError(err, t("oops_smth_went_wrong"));
+                });
               openExportModal(MODAL.IMG);
             },
           },
@@ -1790,24 +1809,28 @@ export default function ControlPanel({
           },
           {
             name: "PDF",
-            function: () => {
-              const canvas = document.getElementById("canvas");
-              const filename = `${title}_${new Date().toISOString()}`;
-              toJpeg(canvas).then(function (dataUrl) {
-                const doc = new jsPDF("l", "px", [
-                  canvas.offsetWidth,
-                  canvas.offsetHeight,
-                ]);
-                doc.addImage(
-                  dataUrl,
-                  "jpeg",
-                  0,
-                  0,
-                  canvas.offsetWidth,
-                  canvas.offsetHeight,
+            function: async () => {
+              const filename = formatExportFilename(title);
+              try {
+                const pdfBuffer = exportDiagramToPdf({
+                  tables,
+                  relationships,
+                  notes,
+                  areas,
+                  views,
+                  showComments: settings.showComments,
+                  title,
+                });
+                const result = await exportBinaryFile(
+                  pdfBuffer,
+                  `${filename}.pdf`,
+                  "application/pdf",
                 );
-                doc.save(`${filename}.pdf`);
-              });
+                notifyExportSuccess(result);
+              } catch (err) {
+                console.error(err);
+                notifyExportError(err, t("oops_smth_went_wrong"));
+              }
             },
           },
           {

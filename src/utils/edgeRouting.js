@@ -1,10 +1,5 @@
 import { tableFieldHeight } from "../data/constants";
-import {
-  getCommentHeight,
-  getFieldOffsetY,
-  getFieldTextHeight,
-  getTableTitleHeight,
-} from "./utils";
+import { getFieldCenterOffsetY } from "./utils";
 import { buildRelationshipGeometry } from "./relationshipGeometry";
 import { buildOrthogonalPath } from "./orthogonalPath";
 import {
@@ -37,25 +32,7 @@ const MIN_PORT_SPACING = 6;
  * calcPath().
  */
 function fieldAnchorY(table, fieldIndex, showComments) {
-  return (
-    table.y +
-    getTableTitleHeight(table.name, table.width) +
-    getCommentHeight(table.comment, table.width, showComments) +
-    getFieldOffsetY(
-      table.fields ?? [],
-      Math.max(0, fieldIndex),
-      table.width,
-      showComments,
-    ) +
-    getFieldTextHeight(
-      table.fields?.[Math.max(0, fieldIndex)]?.name,
-      table.width,
-      {
-        primary: table.fields?.[Math.max(0, fieldIndex)]?.primary,
-      },
-    ) /
-      2
-  );
+  return table.y + getFieldCenterOffsetY(table, fieldIndex, showComments);
 }
 
 function clamp(value, min, max) {

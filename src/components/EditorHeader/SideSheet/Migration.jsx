@@ -10,7 +10,11 @@ import { DateTime } from "luxon";
 import CodeEditor from "../../CodeEditor";
 import { generateMigrationSQL } from "../../../utils/migrations/diffToSQL";
 import * as JSZip from "jszip";
-import { saveAs } from "file-saver";
+import { exportBlobFile } from "../../../utils/exportFile";
+import {
+  notifyExportError,
+  notifyExportSuccess,
+} from "../../../utils/notifyExport";
 
 export default function Migration({
   gistId,
@@ -80,7 +84,7 @@ export default function Migration({
     }
   }, [gistId, selectedVersion, versionToCompareTo]);
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     if (!migrationSQL?.up) return;
 
     const JSZipConstructor = JSZip.default || JSZip;
@@ -89,11 +93,14 @@ export default function Migration({
     zip.file(`${filename}.up.sql`, migrationSQL.up);
     zip.file(`${filename}.down.sql`, migrationSQL.down);
 
-    zip.generateAsync({ type: "blob" }).then(function (content) {
-      saveAs(content, `${filename}.zip`);
-    });
-
-    setSelectedVersion(null);
+    try {
+      const content = await zip.generateAsync({ type: "blob" });
+      const result = await exportBlobFile(content, `${filename}.zip`);
+      notifyExportSuccess(result);
+      setSelectedVersion(null);
+    } catch (err) {
+      notifyExportError(err, t("oops_smth_went_wrong"));
+    }
   };
 
   useEffect(() => {

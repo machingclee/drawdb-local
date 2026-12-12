@@ -17,8 +17,8 @@ import {
   classEndpoints,
   classRelationshipKinds,
   classMultiplicityOptions,
+  fkCardinalities,
   isClassRelationship,
-  RelationshipKind,
   relationshipKindLabels,
 } from "../../../data/constants";
 import { useDiagram, useLayout, useUndoRedo } from "../../../hooks";
@@ -206,15 +206,8 @@ export default function RelationshipInfo({ data }) {
 
   const changeClassKind = (value) => {
     if (layout.readOnly || value === data.kind) return;
-    const toInheritance = value === RelationshipKind.INHERITANCE;
     const undo = { kind: data.kind };
     const redo = { kind: value };
-    if (toInheritance) {
-      undo.startLabel = data.startLabel ?? "";
-      undo.endLabel = data.endLabel ?? "";
-      redo.startLabel = "";
-      redo.endLabel = "";
-    }
     setUndoStack((prev) => [
       ...prev,
       {
@@ -394,40 +387,38 @@ export default function RelationshipInfo({ data }) {
             onChange={changeClassKind}
           />
 
-          {data.kind !== RelationshipKind.INHERITANCE && (
-            <Row gutter={6} className="my-3">
-              <Col span={12}>
-                <div className="font-semibold">{t("whole_multiplicity")}: </div>
-                <Select
-                  optionList={classMultiplicityOptions(
-                    data.endLabel,
-                    t("multiplicity_none"),
-                  )}
-                  value={data.endLabel ?? ""}
-                  className="w-full"
-                  disabled={layout.readOnly}
-                  onChange={(value) =>
-                    changeClassMultiplicity("endLabel", value)
-                  }
-                />
-              </Col>
-              <Col span={12}>
-                <div className="font-semibold">{t("part_multiplicity")}: </div>
-                <Select
-                  optionList={classMultiplicityOptions(
-                    data.startLabel,
-                    t("multiplicity_none"),
-                  )}
-                  value={data.startLabel ?? ""}
-                  className="w-full"
-                  disabled={layout.readOnly}
-                  onChange={(value) =>
-                    changeClassMultiplicity("startLabel", value)
-                  }
-                />
-              </Col>
-            </Row>
-          )}
+          <Row gutter={6} className="my-3">
+            <Col span={12}>
+              <div className="font-semibold">{t("whole_multiplicity")}: </div>
+              <Select
+                optionList={classMultiplicityOptions(
+                  data.endLabel,
+                  t("multiplicity_none"),
+                  data.kind,
+                )}
+                value={data.endLabel ?? ""}
+                className="w-full"
+                disabled={layout.readOnly}
+                onChange={(value) => changeClassMultiplicity("endLabel", value)}
+              />
+            </Col>
+            <Col span={12}>
+              <div className="font-semibold">{t("part_multiplicity")}: </div>
+              <Select
+                optionList={classMultiplicityOptions(
+                  data.startLabel,
+                  t("multiplicity_none"),
+                  data.kind,
+                )}
+                value={data.startLabel ?? ""}
+                className="w-full"
+                disabled={layout.readOnly}
+                onChange={(value) =>
+                  changeClassMultiplicity("startLabel", value)
+                }
+              />
+            </Col>
+          </Row>
         </>
       ) : (
         <>
@@ -444,16 +435,26 @@ export default function RelationshipInfo({ data }) {
 
           <div className="font-semibold my-1">{t("cardinality")}:</div>
           <Select
-            optionList={Object.values(Cardinality).map((v) => ({
-              label: t(v),
+            optionList={fkCardinalities.map((v) => ({
+              // Spell the direction out: the edge runs start → end, so
+              // "Many to one (foreign → primary)" is the normal foreign key.
+              label:
+                v === Cardinality.NONE
+                  ? t("multiplicity_none")
+                  : `${t(v)} (${startTableName} → ${endTableName})`,
               value: v,
             }))}
-            value={data.cardinality}
+            value={
+              data.cardinality === Cardinality.MANY_TO_ONE
+                ? Cardinality.MANY_TO_ONE
+                : Cardinality.NONE
+            }
             className="w-full"
             onChange={changeCardinality}
           />
 
-          {data.cardinality !== Cardinality.ONE_TO_ONE && (
+          {(data.cardinality === Cardinality.MANY_TO_ONE ||
+            data.cardinality === Cardinality.ONE_TO_MANY) && (
             <>
               <div className="text-md font-semibold break-keep mt-2">
                 {t("many_side_label")}:

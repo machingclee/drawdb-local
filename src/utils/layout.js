@@ -1,11 +1,8 @@
 import { autoArrange } from "./autoArrange";
 import { findContainingArea } from "./rect";
 import {
-  getCommentHeight,
-  getFieldOffsetY,
-  getFieldTextHeight,
+  getFieldCenterOffsetY,
   getRelatedFieldKeysByTable,
-  getTableTitleHeight,
   getRelationshipFields,
   getTableHeight,
   getTableWidth,
@@ -91,7 +88,6 @@ function collectMovableTables(tables, relationships, settings) {
 // getFieldRowCenterY returns the y offset of a field row's center inside its
 // table. calcPath ends a relationship line at the same point.
 function getFieldRowCenterY(table, fieldId, relatedFieldKeysByTable, settings) {
-  const tableWidth = getTableWidth(table);
   const visibleFieldEntries = getVisibleFieldEntries(
     table,
     relatedFieldKeysByTable.get(table.id),
@@ -101,14 +97,11 @@ function getFieldRowCenterY(table, fieldId, relatedFieldKeysByTable, settings) {
     visibleFieldEntries.findIndex(({ field }) => field.id === fieldId),
   );
   const fields = visibleFieldEntries.map(({ field }) => field);
-  return (
-    getTableTitleHeight(table.name, tableWidth) +
-    getCommentHeight(table.comment, tableWidth, settings.showComments) +
-    getFieldOffsetY(fields, fieldIndex, tableWidth, settings.showComments) +
-    getFieldTextHeight(fields[fieldIndex]?.name, tableWidth, {
-      primary: fields[fieldIndex]?.primary,
-    }) /
-      2
+  return getFieldCenterOffsetY(
+    table,
+    fieldIndex,
+    settings.showComments,
+    fields,
   );
 }
 

@@ -48,8 +48,10 @@ On first launch the app automatically uses a folder **beside the app copy**:
 ```text
 my-backend-project/
 ├── DrawDB Local.app
-└── DrawDB/
-    └── 548aaef8-....json
+├── DrawDB/
+│   └── 548aaef8-....json
+└── export/
+    └── orders-schema_2026-12-12T05-04-37-123Z.sql
 ```
 
 Every copied app has its own workspace setting, keyed by the executable path, so dropping one `.app` into each backend project keeps their schemas separate. The old folder picker is still available as a fallback when that location is read-only (for example when the app is run from `/Applications`).
@@ -106,6 +108,7 @@ git commit -m "Add schema design"
 - On launch, the app clears the shared WebView diagram cache and hydrates from the current workspace's `*.json` files.
 - After an edit, a 300 ms debounced autosave writes the current diagram back to a title-derived filename with an atomic temp-file rename, and hiding or closing the window flushes the latest state. A failed disk write surfaces as **Failed to save** instead of silently reporting success. Renaming the diagram renames its file and removes the old one.
 - Restarting hydrates the same files; opening drawDB-exported JSON files from another machine also works.
+- The app watches the `DrawDB/` folder in the background and live-reloads the canvas automatically when an external editor or agent modifies, creates, or replaces a diagram JSON file on disk.
 - Deleting a diagram moves its JSON to `~/DrawDB/.trash/`.
 - The **Workspace** button in the editor header lets you switch folders. Existing JSON files are never deleted when switching.
 
@@ -140,7 +143,7 @@ Fork point: commit `0d963ec` ("Show full field name on hover in canvas tables").
 
 ## Known limitations
 
-- The editor autosaves natively, but the older drawDB export/share buttons still use browser download and network APIs. Native save/open dialogs for those buttons can be added later.
+- Exported files (SQL, JSON, DBML, Mermaid, Markdown, PNG, JPEG, SVG, PDF, ZIP archives) are written natively to the `export/` folder beside `DrawDB/`. Cloud sharing buttons still rely on upstream network APIs.
 - Cloud sharing and templates that require a drawDB backend are not configured for local use.
 - The Windows build must be produced on Windows; no cross-compiled installer is included.
 - The bundled Tauri version is intentionally pinned older than the current Tauri release to match Rust 1.91.

@@ -6,7 +6,6 @@ import {
   Spin,
   Toast,
 } from "@douyinfe/semi-ui";
-import { saveAs } from "file-saver";
 import { Parser } from "node-sql-parser";
 import { Parser as OracleParser } from "oracle-sql-parser";
 import { useEffect, useState } from "react";
@@ -50,12 +49,29 @@ import Open from "./Open";
 import Rename from "./Rename";
 import Share from "./Share";
 import { mergeCustomTypes } from "../../../utils/customTypes";
+import {
+  exportDataUrlFile,
+  exportTextFile,
+  formatExportFilename,
+} from "../../../utils/exportFile";
+import {
+  notifyExportError,
+  notifyExportSuccess,
+} from "../../../utils/notifyExport";
+import { isTauri } from "../../../utils/workspace";
 
 const extensionToLanguage = {
   md: "markdown",
   sql: "sql",
   dbml: "dbml",
   json: "json",
+};
+
+const extensionToMimeType = {
+  md: "text/markdown;charset=utf-8",
+  sql: "application/sql;charset=utf-8",
+  dbml: "text/plain;charset=utf-8",
+  json: "application/json;charset=utf-8",
 };
 
 export default function Modal({
@@ -286,16 +302,30 @@ export default function Modal({
   const getModalOnOk = async () => {
     switch (modal) {
       case MODAL.IMG:
-        saveAs(
-          exportData.data,
-          `${exportData.filename}.${exportData.extension}`,
-        );
+        try {
+          const result = await exportDataUrlFile(
+            exportData.data,
+            `${exportData.filename}.${exportData.extension}`,
+          );
+          notifyExportSuccess(result);
+          setModal(MODAL.NONE);
+        } catch (err) {
+          notifyExportError(err, t("oops_smth_went_wrong"));
+        }
         return;
       case MODAL.CODE: {
-        const blob = new Blob([exportData.data], {
-          type: "application/json",
-        });
-        saveAs(blob, `${exportData.filename}.${exportData.extension}`);
+        try {
+          const result = await exportTextFile(
+            exportData.data,
+            `${exportData.filename}.${exportData.extension}`,
+            extensionToMimeType[exportData.extension] ||
+              "text/plain;charset=utf-8",
+          );
+          notifyExportSuccess(result);
+          setModal(MODAL.NONE);
+        } catch (err) {
+          notifyExportError(err, t("oops_smth_went_wrong"));
+        }
         return;
       }
       case MODAL.IMPORT:
@@ -452,6 +482,12 @@ export default function Modal({
                 }
                 field="filename"
               />
+              {isTauri() && (
+                <div className="text-xs text-slate-500 mt-1">
+                  Saved to the <code>export/</code> folder beside{" "}
+                  <code>DrawDB/</code>.
+                </div>
+              )}
             </>
           );
         } else {
@@ -531,7 +567,7 @@ export default function Modal({
         setExportData(() => ({
           data: "",
           extension: "",
-          filename: `${title}_${new Date().toISOString()}`,
+          filename: formatExportFilename(title),
         }));
         setError({
           type: STATUS.NONE,

@@ -18,7 +18,7 @@ import {
  * @param {Set<number|string>|undefined} endRelatedFieldKeys
  * @returns {{
  *   isClass?: boolean,
- *   startTable: { x: number, y: number, width: number, comment?: string, fields: any[] },
+ *   startTable: { x: number, y: number, width: number, name?: string, comment?: string, fields: any[] },
  *   endTable: typeof startTable,
  *   startFieldIndex?: number,
  *   endFieldIndex?: number,
@@ -50,6 +50,7 @@ export function buildRelationshipGeometry(
     x: startTable.x,
     y: startTable.y,
     width: getTableWidth(startTable),
+    name: startTable.name,
     comment: startTable.comment,
     fields: startEntries.map(({ field }) => field),
   };
@@ -57,6 +58,7 @@ export function buildRelationshipGeometry(
     x: endTable.x,
     y: endTable.y,
     width: getTableWidth(endTable),
+    name: endTable.name,
     comment: endTable.comment,
     fields: endEntries.map(({ field }) => field),
   };

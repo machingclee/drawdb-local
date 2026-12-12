@@ -15,7 +15,6 @@ import {
   classRelationshipKinds,
   relationshipKindLabels,
   tableBorderColor,
-  tableHeaderHeight,
 } from "../../data/constants";
 import Table from "./Table";
 import View from "./View";
@@ -39,7 +38,11 @@ import {
 } from "../../hooks";
 import { useTranslation } from "react-i18next";
 import { useEventListener } from "usehooks-ts";
-import { getRelatedFieldKeysByTable, getTableWidth } from "../../utils/utils";
+import {
+  getRelatedFieldKeysByTable,
+  getTableTitleHeight,
+  getTableWidth,
+} from "../../utils/utils";
 import {
   getViewHeight,
   getViewWidth,
@@ -1065,25 +1068,6 @@ export default function Canvas() {
     setLinking(true);
   }, []);
 
-  const getCardinality = (startField, endField) => {
-    const startIsUnique = startField.unique || startField.primary;
-    const endIsUnique = endField.unique || endField.primary;
-
-    if (startIsUnique && endIsUnique) {
-      return Cardinality.ONE_TO_ONE;
-    }
-
-    if (startIsUnique && !endIsUnique) {
-      return Cardinality.ONE_TO_MANY;
-    }
-
-    if (!startIsUnique && endIsUnique) {
-      return Cardinality.MANY_TO_ONE;
-    }
-
-    return Cardinality.ONE_TO_ONE;
-  };
-
   const handleLinking = (pointerEvent) => {
     if (hoveredTable.tableId === null) return;
     // A class link has no source column and may land on the table it started
@@ -1120,10 +1104,9 @@ export default function Canvas() {
     const startField = startTableFields.find(
       (f) => f.id === linkingLine.startFieldId,
     );
-    const { fields: endTableFields, name: endTableName } = tables.find(
+    const { name: endTableName } = tables.find(
       (t) => t.id === hoveredTable.tableId,
     );
-    const endField = endTableFields.find((f) => f.id === hoveredTable.fieldId);
 
     if (
       linkingLine.startTableId === hoveredTable.tableId &&
@@ -1131,7 +1114,9 @@ export default function Canvas() {
     )
       return;
 
-    const cardinality = getCardinality(startField, endField);
+    // New foreign keys start without a cardinality annotation; it can be set in
+    // the relationship popup when the edge itself should carry the information.
+    const cardinality = Cardinality.NONE;
 
     const newRelationship = {
       ...linkingLine,
@@ -1212,8 +1197,9 @@ export default function Canvas() {
     if (!classLink || classLink.x === null) return null;
     const table = tablesById.get(classLink.tableId);
     if (!table) return null;
-    const x = table.x + getTableWidth(table);
-    const y = table.y + tableHeaderHeight / 2;
+    const width = getTableWidth(table);
+    const x = table.x + width;
+    const y = table.y + getTableTitleHeight(table.name, width) / 2;
     return `M ${x} ${y} L ${classLink.x} ${classLink.y}`;
   }, [classLink, tablesById]);
 

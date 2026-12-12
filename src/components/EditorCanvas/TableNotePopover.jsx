@@ -23,16 +23,19 @@ function readAnchor(anchorRef, cardRef, pinToCard) {
   const rect = anchorRef.current?.getBoundingClientRect();
   if (!rect || rect.width === 0 || rect.height === 0) return null;
   let top = rect.top;
-  if (pinToCard) {
-    const card = cardRef?.current?.getBoundingClientRect();
-    // The header button is centred in the title row, so its top sits below
-    // the table. Pin that card to the table's top edge instead.
-    if (card && card.height > 0) top = card.top;
-  }
+  let right = rect.right;
+  const card = cardRef?.current?.getBoundingClientRect();
+  const hasCard = card && card.width > 0 && card.height > 0;
+  // Always sit a fixed distance from the table's right edge, not from the
+  // icon that opened the note (its x differs between the header and rows).
+  if (hasCard) right = card.right;
+  // The header button is centred in the title row, so its top sits below
+  // the table. Pin that card to the table's top edge instead.
+  if (pinToCard && hasCard) top = card.top;
   return {
     left: rect.left,
     top,
-    right: rect.right,
+    right,
     bottom: rect.bottom,
   };
 }
@@ -40,7 +43,7 @@ function readAnchor(anchorRef, cardRef, pinToCard) {
 function placePopover(anchor, zoom) {
   const screenMargin = 8;
   const gap = 8 * zoom;
-  // Stay on the button's right. Flipping left would lay the card over the
+  // Stay on the table's right. Flipping left would lay the card over the
   // table it belongs to, which gets worse as zoom grows the card.
   let left = Math.max(screenMargin, anchor.right + gap);
 
@@ -106,6 +109,12 @@ export default function TableNotePopover({
   useEffect(() => {
     const onPointerDown = (event) => {
       if (dialogRef.current?.contains(event.target)) return;
+      // Another note's icon: close this one but let the press through so
+      // that note opens right away.
+      if (event.target?.closest?.("[data-note-trigger]")) {
+        onCloseRef.current();
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       onCloseRef.current();
@@ -173,6 +182,7 @@ export default function TableNotePopover({
       else updateTable(table.id, { note: draft });
     }
     setEditing(false);
+    onCloseRef.current();
   };
 
   saveRef.current = save;
@@ -217,70 +227,73 @@ export default function TableNotePopover({
       ref={dialogRef}
       role="dialog"
       aria-label={title}
-      className="fixed border rounded-md shadow-lg flex flex-col"
-      style={{
-        left,
-        top,
-        width: POPOVER_WIDTH,
-        zIndex: 1000,
-        transform: `scale(${zoom})`,
-        transformOrigin: "top left",
-        backgroundColor: memoPaper,
-        color: memoInk,
-        borderColor: memoEdge,
-      }}
+      className="fixed"
+      style={{ left, top, zIndex: 1000 }}
       onPointerDown={(event) => event.stopPropagation()}
       onWheel={(event) => event.stopPropagation()}
     >
+      {/* CSS `zoom` re-lays out and re-rasterizes text at the final size.
+          transform: scale() would stretch a cached bitmap and blur it. */}
       <div
-        className="flex items-center gap-2 px-3 py-2 border-b"
-        style={{ borderColor: memoEdge, backgroundColor: "#e5f6d8" }}
+        className="border rounded-md shadow-lg flex flex-col"
+        style={{
+          width: POPOVER_WIDTH,
+          zoom,
+          backgroundColor: memoPaper,
+          color: memoInk,
+          borderColor: memoEdge,
+        }}
       >
-        <span className="text-sm font-semibold truncate">{title}</span>
-        <button
-          type="button"
-          className="ms-auto text-xs font-semibold px-2 py-1 rounded text-white cursor-pointer disabled:opacity-40 disabled:cursor-default hover:brightness-95"
-          style={{ backgroundColor: "#239144" }}
-          disabled={layout.readOnly}
-          onClick={save}
-        >
-          {t("save")}
-        </button>
-      </div>
-      {editing ? (
-        <textarea
-          ref={textareaRef}
-          className="table-note-editor w-full resize-y outline-none text-sm leading-relaxed px-3 py-2"
-          style={{
-            minHeight: 140,
-            maxHeight: maxBody,
-            backgroundColor: "transparent",
-            color: memoInk,
-          }}
-          value={draft}
-          spellCheck
-          onChange={(event) => setDraft(event.target.value)}
-          onPointerDown={(event) => event.stopPropagation()}
-          onDoubleClick={(event) => event.stopPropagation()}
-        />
-      ) : (
         <div
-          className="px-3 py-2 overflow-auto"
-          style={{ minHeight: 140, maxHeight: maxBody }}
-          onDoubleClick={beginEdit}
+          className="flex items-center gap-2 px-3 py-2 border-b"
+          style={{ borderColor: memoEdge, backgroundColor: "#e5f6d8" }}
         >
-          {hasTableNote(saved) ? (
-            <MarkdownView source={saved} />
-          ) : (
-            <p className="opacity-60 text-sm">{t("table_note_empty")}</p>
-          )}
+          <span className="text-sm font-semibold truncate">{title}</span>
+          <button
+            type="button"
+            className="ms-auto text-xs font-semibold px-2 py-1 rounded text-white cursor-pointer disabled:opacity-40 disabled:cursor-default hover:brightness-95"
+            style={{ backgroundColor: "#239144" }}
+            disabled={layout.readOnly}
+            onClick={save}
+          >
+            {t("save")}
+          </button>
         </div>
-      )}
-      <div
-        className="px-3 py-1.5 text-[11px] border-t"
-        style={{ borderColor: memoEdge, color: "#4e7a45" }}
-      >
-        {editing ? t("table_note_edit_hint") : t("table_note_view_hint")}
+        {editing ? (
+          <textarea
+            ref={textareaRef}
+            className="table-note-editor w-full resize-y outline-none text-sm leading-relaxed px-3 py-2"
+            style={{
+              minHeight: 140,
+              maxHeight: maxBody,
+              backgroundColor: "transparent",
+              color: memoInk,
+            }}
+            value={draft}
+            spellCheck
+            onChange={(event) => setDraft(event.target.value)}
+            onPointerDown={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => event.stopPropagation()}
+          />
+        ) : (
+          <div
+            className="px-3 py-2 overflow-auto"
+            style={{ minHeight: 140, maxHeight: maxBody }}
+            onDoubleClick={beginEdit}
+          >
+            {hasTableNote(saved) ? (
+              <MarkdownView source={saved} />
+            ) : (
+              <p className="opacity-60 text-sm">{t("table_note_empty")}</p>
+            )}
+          </div>
+        )}
+        <div
+          className="px-3 py-1.5 text-[11px] border-t"
+          style={{ borderColor: memoEdge, color: "#4e7a45" }}
+        >
+          {editing ? t("table_note_edit_hint") : t("table_note_view_hint")}
+        </div>
       </div>
     </div>,
     document.body,

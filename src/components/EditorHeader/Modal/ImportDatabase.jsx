@@ -8,8 +8,12 @@ import {
 } from "@douyinfe/semi-ui";
 import { Fragment, useState } from "react";
 import { IconCopy, IconDownload, IconTickCircle } from "@douyinfe/semi-icons";
-import { saveAs } from "file-saver";
 import { useTranslation } from "react-i18next";
+import { exportTextFile } from "../../../utils/exportFile";
+import {
+  notifyExportError,
+  notifyExportSuccess,
+} from "../../../utils/notifyExport";
 import { STATUS } from "../../../data/constants";
 import { databases } from "../../../data/databases";
 import {
@@ -70,10 +74,15 @@ export default function ImportDatabase({
                   icon={<IconDownload />}
                   aria-label={t("download")}
                   onClick={() =>
-                    saveAs(
-                      new Blob([query], { type: "text/plain" }),
+                    exportTextFile(
+                      query,
                       "drawdb-schema.sql",
+                      "application/sql;charset=utf-8",
                     )
+                      .then(notifyExportSuccess)
+                      .catch((err) =>
+                        notifyExportError(err, t("oops_smth_went_wrong")),
+                      )
                   }
                 />
               }

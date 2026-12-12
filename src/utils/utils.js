@@ -68,7 +68,7 @@ const COMMENT_PADDING_BOTTOM = 12;
 const COMMENT_CACHE_LIMIT = 500;
 const TABLE_COMMENT_INSET = COMMENT_BORDERS + COMMENT_PADDING_X;
 const FIELD_COMMENT_INSET = TABLE_COMMENT_INSET + 12;
-const FIELD_BORDER_WIDTH = 1;
+const TABLE_BORDER_WIDTH = 1;
 
 const commentHeightCache = new Map();
 const measureCtxByFont = new Map();
@@ -237,7 +237,6 @@ export function getFieldHeight(field, containerWidth, showComments = true) {
     getFieldTextHeight(field?.name, containerWidth, {
       primary: field?.primary,
     }) +
-    FIELD_BORDER_WIDTH +
     getCommentHeight(
       field?.comment,
       containerWidth,
@@ -337,11 +336,33 @@ export function getFieldOffsetY(
   return total;
 }
 
+export function getFieldCenterOffsetY(
+  table,
+  fieldIndex,
+  showComments = true,
+  fields = table?.fields ?? [],
+) {
+  const width = getTableWidth(table);
+  const index = Math.max(0, fieldIndex);
+  return (
+    TABLE_BORDER_WIDTH +
+    getTableTitleHeight(table?.name, width) +
+    tableColorStripHeight +
+    getCommentHeight(table?.comment, width, showComments) +
+    getFieldOffsetY(fields, index, width, showComments) +
+    getFieldTextHeight(fields[index]?.name, width, {
+      primary: fields[index]?.primary,
+    }) /
+      2
+  );
+}
+
 export function getTableHeight(table, showComments = true, relatedFieldKeys) {
   const width = getTableWidth(table);
   const visibleFields = getVisibleFields(table, relatedFieldKeys);
 
   return (
+    TABLE_BORDER_WIDTH * 2 +
     getFieldsTotalHeight(visibleFields, width, showComments) +
     getTableTitleHeight(table.name, width) +
     tableColorStripHeight +

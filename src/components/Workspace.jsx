@@ -45,6 +45,8 @@ import {
 import {
   persistDiagram,
   pullExternalDiagram,
+  subscribeWorkspaceChanges,
+  syncExternalWorkspace,
   currentDiskRevision,
   isDiagramFileChanged,
   diagramContentKey,
@@ -75,6 +77,7 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
   const pendingNewIdRef = useRef(null);
   const loadedIdRef = useRef(null);
   const diskSaveErrorRef = useRef(false);
+  const reloadToastIdRef = useRef(null);
   const { layout, setLayout } = useLayout();
   const { settings } = useSettings();
   const { types, setTypes } = useTypes();
@@ -143,9 +146,19 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
     ],
   );
 
+  const notifyExternalReload = useCallback(() => {
+    if (reloadToastIdRef.current) {
+      Toast.close(reloadToastIdRef.current);
+    }
+    reloadToastIdRef.current = Toast.info({
+      content: "Reloaded diagram from disk.",
+      duration: 3,
+    });
+  }, []);
+
   const adoptExternalDiagram = useCallback(
-    async (diagramId) => {
-      const fresh = await pullExternalDiagram(diagramId);
+    async (diagramId, options = {}) => {
+      const fresh = await pullExternalDiagram(diagramId, options);
       if (!fresh) return false;
       // Navigation won the race. The cache already matches the file; don't
       // write the canvas we were leaving back over it.
@@ -176,13 +189,12 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
       setRedoStack([]);
       setDiagramSource("local");
       setLayout((prev) => ({ ...prev, readOnly: false }));
-      Toast.warning(
-        "The diagram file changed on disk, so the canvas was reloaded from that file.",
-      );
+      notifyExternalReload();
       return true;
     },
     [
       buildCloudPayload,
+      notifyExternalReload,
       setDatabase,
       setTables,
       setRelationships,
@@ -404,6 +416,70 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
     cloudOnly,
     diagramSource,
     adoptExternalDiagram,
+  ]);
+
+  const adoptExternalDiagramRef = useRef(adoptExternalDiagram);
+  useEffect(() => {
+    adoptExternalDiagramRef.current = adoptExternalDiagram;
+  }, [adoptExternalDiagram]);
+
+  // Live-reload whenever an external editor or agent modifies, creates, or
+  // replaces a JSON file in the DrawDB/ workspace folder.
+  useEffect(() => {
+    if (cloudOnly && diagramSource !== "local") return;
+    if (isTemplate) return;
+
+    const activeId =
+      loadedDiagramId && loadedDiagramId !== "blank" ? loadedDiagramId : null;
+
+    let pending = false;
+    let rerun = false;
+
+    const handleChange = async () => {
+      if (pending) {
+        rerun = true;
+        return;
+      }
+      pending = true;
+      try {
+        do {
+          rerun = false;
+          let reloaded = false;
+          if (activeId) {
+            reloaded = await adoptExternalDiagramRef.current(activeId, {
+              force: true,
+            });
+          }
+          const synced = await syncExternalWorkspace(activeId);
+          if (!reloaded && synced.kind === "replaced" && synced.diagramId) {
+            setShowSelectDbModal(false);
+            navigate(`/editor/diagrams/${synced.diagramId}`, { replace: true });
+            notifyExternalReload();
+          } else if (
+            !activeId &&
+            synced.kind === "discovered" &&
+            synced.diagramId
+          ) {
+            setShowSelectDbModal(false);
+            navigate(`/editor/diagrams/${synced.diagramId}`, { replace: true });
+            notifyExternalReload();
+          }
+        } while (rerun);
+      } catch (error) {
+        console.warn("could not sync external workspace change:", error);
+      } finally {
+        pending = false;
+      }
+    };
+
+    return subscribeWorkspaceChanges(handleChange);
+  }, [
+    loadedDiagramId,
+    isTemplate,
+    cloudOnly,
+    diagramSource,
+    notifyExternalReload,
+    navigate,
   ]);
 
   const moveToCloud = useCallback(async () => {

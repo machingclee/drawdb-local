@@ -1,11 +1,4 @@
-import {
-  getCommentHeight,
-  getFieldOffsetY,
-  getFieldTextHeight,
-  getTableHeight,
-  getTableTitleHeight,
-  getTableWidth,
-} from "./utils";
+import { getFieldCenterOffsetY, getTableHeight, getTableWidth } from "./utils";
 import { buildOrthogonalPath } from "./orthogonalPath";
 
 /**
@@ -32,41 +25,11 @@ export function calcPath(r, zoom = 1, showComments = true) {
   let x1 = r.startTable.x;
   let y1 =
     r.startTable.y +
-    getFieldOffsetY(
-      r.startTable.fields ?? [],
-      r.startFieldIndex,
-      startTableWidth,
-      showComments,
-    ) +
-    getTableTitleHeight(r.startTable.name, startTableWidth) +
-    getCommentHeight(r.startTable.comment, startTableWidth, showComments) +
-    getFieldTextHeight(
-      r.startTable.fields?.[r.startFieldIndex]?.name,
-      startTableWidth,
-      {
-        primary: r.startTable.fields?.[r.startFieldIndex]?.primary,
-      },
-    ) /
-      2;
+    getFieldCenterOffsetY(r.startTable, r.startFieldIndex, showComments);
   let x2 = r.endTable.x;
   let y2 =
     r.endTable.y +
-    getFieldOffsetY(
-      r.endTable.fields ?? [],
-      r.endFieldIndex,
-      endTableWidth,
-      showComments,
-    ) +
-    getCommentHeight(r.endTable.comment, endTableWidth, showComments) +
-    getTableTitleHeight(r.endTable.name, endTableWidth) +
-    getFieldTextHeight(
-      r.endTable.fields?.[r.endFieldIndex]?.name,
-      endTableWidth,
-      {
-        primary: r.endTable.fields?.[r.endFieldIndex]?.primary,
-      },
-    ) /
-      2;
+    getFieldCenterOffsetY(r.endTable, r.endFieldIndex, showComments);
 
   // Distance the line steps sideways when it has to wrap around a table.
   // Corners themselves are always sharp: the path only ever uses L segments.
@@ -172,22 +135,11 @@ export function calcCompositePath(r, zoom = 1, showComments = true) {
   const endTableWidth = getTableWidth(r.endTable);
   const startWidth = startTableWidth * zoom;
   const endWidth = endTableWidth * zoom;
-  const anchorY = (table, index, tableWidth) =>
-    table.y +
-    getTableTitleHeight(table.name, tableWidth) +
-    getCommentHeight(table.comment, tableWidth, showComments) +
-    getFieldOffsetY(table.fields ?? [], index, tableWidth, showComments) +
-    getFieldTextHeight(table.fields?.[index]?.name, tableWidth, {
-      primary: table.fields?.[index]?.primary,
-    }) /
-      2;
+  const anchorY = (table, index) =>
+    table.y + getFieldCenterOffsetY(table, index, showComments);
 
-  const startYs = r.startFieldIndices.map((i) =>
-    anchorY(r.startTable, i, startTableWidth),
-  );
-  const endYs = r.endFieldIndices.map((i) =>
-    anchorY(r.endTable, i, endTableWidth),
-  );
+  const startYs = r.startFieldIndices.map((i) => anchorY(r.startTable, i));
+  const endYs = r.endFieldIndices.map((i) => anchorY(r.endTable, i));
 
   // Connect each table on the edge facing the other table.
   const startCenter = r.startTable.x + startWidth / 2;

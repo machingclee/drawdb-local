@@ -1,23 +1,17 @@
-import {
-  memo,
-  useCallback,
-  useContext,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { Action, ObjectType, Tab } from "../../data/constants";
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Action, ObjectType } from "../../data/constants";
 import {
   calcPath,
   calcClassPath,
   calcCompositePath,
 } from "../../utils/calcPath";
 import {
+  Cardinality,
+  fkCardinalities,
   classMultiplicityOptions,
+  drawnMultiplicity,
   classRelationshipLabelColor,
   isClassRelationship,
-  RelationshipKind,
   tableBorderColor,
 } from "../../data/constants";
 import {
@@ -33,7 +27,6 @@ import {
   MULTIPLICITY_FONT_SIZE,
   MULTIPLICITY_FONT_WEIGHT,
 } from "../../utils/multiplicityLayout";
-import { SelectActionsContext } from "../../context/SelectContext";
 import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
 import { Select, SideSheet } from "@douyinfe/semi-ui";
@@ -47,24 +40,6 @@ export default memo(function Relationship({
   endRelatedFieldKeys,
   route,
 }) {
-  const { layout } = useLayout();
-  const { setSelectedElement } = useContext(SelectActionsContext);
-
-  const edit = useCallback(() => {
-    setSelectedElement((prev) => ({
-      ...prev,
-      ...(layout.sidebar && { currentTab: Tab.RELATIONSHIPS }),
-      element: ObjectType.RELATIONSHIP,
-      id: data.id,
-      open: true,
-    }));
-    if (layout.sidebar) {
-      document
-        .getElementById(`scroll_ref_${data.id}`)
-        ?.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [data.id, layout.sidebar, setSelectedElement]);
-
   return (
     <RelationshipPath
       data={data}
@@ -73,7 +48,6 @@ export default memo(function Relationship({
       startRelatedFieldKeys={startRelatedFieldKeys}
       endRelatedFieldKeys={endRelatedFieldKeys}
       route={route}
-      onEdit={edit}
     />
   );
 });
@@ -115,7 +89,6 @@ const RelationshipPath = memo(function RelationshipPath({
   startRelatedFieldKeys,
   endRelatedFieldKeys,
   route,
-  onEdit,
 }) {
   const { settings } = useSettings();
   const { layout } = useLayout();
@@ -124,19 +97,28 @@ const RelationshipPath = memo(function RelationshipPath({
   const { t } = useTranslation();
   const classRelation = isClassRelationship(data);
   const kind = data.kind ?? "fk";
-  const showMultiplicity = kind !== RelationshipKind.INHERITANCE;
+  // Inheritance is 1:1 by stored convention, but the end labels are still
+  // editable: "1" means "draw nothing", "1..*" documents a shared base row.
+  const showMultiplicity = classRelation;
+  const startLabel = showMultiplicity
+    ? drawnMultiplicity(kind, data.startLabel)
+    : "";
+  const endLabel = showMultiplicity
+    ? drawnMultiplicity(kind, data.endLabel)
+    : "";
+
+  // The foreign key lives on the start (child) side; its NOT NULL decides whether
+  // the child end is "one or many" or "zero or many".
+  const fkChildFieldId = data.startFieldId ?? data.fields?.[0]?.startFieldId;
+  const fkChildField = startTable?.fields?.find(
+    (field) => field.id === fkChildFieldId,
+  );
+  const fkChildOptional = fkChildField ? !fkChildField.notNull : false;
 
   const changeKind = (value) => {
     if (layout.readOnly || value === kind) return;
-    const toInheritance = value === RelationshipKind.INHERITANCE;
     const undo = { kind };
     const redo = { kind: value };
-    if (toInheritance) {
-      undo.startLabel = data.startLabel ?? "";
-      undo.endLabel = data.endLabel ?? "";
-      redo.startLabel = "";
-      redo.endLabel = "";
-    }
     setUndoStack((prev) => [
       ...prev,
       {
@@ -153,6 +135,26 @@ const RelationshipPath = memo(function RelationshipPath({
     ]);
     setRedoStack([]);
     updateRelationship(data.id, redo);
+  };
+
+  const changeCardinality = (value) => {
+    if (layout.readOnly || value === data.cardinality) return;
+    setUndoStack((prev) => [
+      ...prev,
+      {
+        action: Action.EDIT,
+        element: ObjectType.RELATIONSHIP,
+        rid: data.id,
+        undo: { cardinality: data.cardinality },
+        redo: { cardinality: value },
+        message: t("edit_relationship", {
+          refName: data.name,
+          extra: "[cardinality]",
+        }),
+      },
+    ]);
+    setRedoStack([]);
+    updateRelationship(data.id, { cardinality: value });
   };
 
   const changeMultiplicity = (key, value) => {
@@ -301,8 +303,8 @@ const RelationshipPath = memo(function RelationshipPath({
     setLabelLayout(
       buildMultiplicityLayout(path, {
         kind,
-        startLabel: showMultiplicity ? data.startLabel : "",
-        endLabel: showMultiplicity ? data.endLabel : "",
+        startLabel,
+        endLabel,
         fontFamily,
       }),
     );
@@ -313,8 +315,8 @@ const RelationshipPath = memo(function RelationshipPath({
     classRelation,
     kind,
     showMultiplicity,
-    data.startLabel,
-    data.endLabel,
+    startLabel,
+    endLabel,
   ]);
 
   if (!d) return null;
@@ -336,10 +338,6 @@ const RelationshipPath = memo(function RelationshipPath({
     <g
       className="select-none group"
       onDoubleClick={(e) => {
-        if (kind === "fk") {
-          onEdit();
-          return;
-        }
         setMenuPos({ x: e.clientX, y: e.clientY });
         setEditing(true);
       }}
@@ -400,7 +398,21 @@ const RelationshipPath = memo(function RelationshipPath({
         mask={labelMaskVisible ? `url(#${labelMaskId})` : undefined}
       />
       {kind === "fk" || !kind
-        ? arrow && <DirectionArrow {...arrow} color={relationColor} />
+        ? arrow && (
+            <>
+              <DirectionArrow {...arrow} color={relationColor} />
+              {ends &&
+                data.cardinality &&
+                data.cardinality !== Cardinality.NONE && (
+                  <ForeignKeyEndMarks
+                    end={ends.start}
+                    many={fkChildEndIsMany(data.cardinality)}
+                    optional={fkChildOptional}
+                    color={relationColor}
+                  />
+                )}
+            </>
+          )
         : ends && (
             <ClassRelationMarks
               kind={kind}
@@ -408,8 +420,8 @@ const RelationshipPath = memo(function RelationshipPath({
               color={relationColor}
               labelColor={relationLabelColor}
               labels={labelLayout?.anchors}
-              startLabel={showMultiplicity ? data.startLabel : ""}
-              endLabel={showMultiplicity ? data.endLabel : ""}
+              startLabel={startLabel}
+              endLabel={endLabel}
             />
           )}
       {menuOpen &&
@@ -484,7 +496,11 @@ const RelationshipPath = memo(function RelationshipPath({
                         className="w-full"
                         disabled={layout.readOnly}
                         value={data.endLabel ?? ""}
-                        optionList={classMultiplicityOptions(data.endLabel)}
+                        optionList={classMultiplicityOptions(
+                          data.endLabel,
+                          undefined,
+                          kind,
+                        )}
                         onChange={(value) =>
                           changeMultiplicity("endLabel", value)
                         }
@@ -499,7 +515,11 @@ const RelationshipPath = memo(function RelationshipPath({
                         className="w-full"
                         disabled={layout.readOnly}
                         value={data.startLabel ?? ""}
-                        optionList={classMultiplicityOptions(data.startLabel)}
+                        optionList={classMultiplicityOptions(
+                          data.startLabel,
+                          undefined,
+                          kind,
+                        )}
                         onChange={(value) =>
                           changeMultiplicity("startLabel", value)
                         }
@@ -508,21 +528,53 @@ const RelationshipPath = memo(function RelationshipPath({
                   </div>
                 </>
               )}
-              <div
-                className={`text-xs font-semibold mb-1 ${showMultiplicity ? "mt-3" : ""}`}
-              >
-                Kind
-              </div>
-              <Select
-                size="small"
-                className="w-full"
-                disabled={layout.readOnly}
-                value={kind}
-                onChange={(value) => changeKind(value)}
-                optionList={[["fk", "Foreign key"], ...UML_KINDS].map(
-                  ([value, label]) => ({ value, label }),
-                )}
-              />
+              {!classRelation && (
+                <>
+                  <div className="text-xs font-semibold mb-1">
+                    {t("cardinality")}
+                  </div>
+                  <Select
+                    size="small"
+                    className="w-full"
+                    disabled={layout.readOnly}
+                    value={
+                      data.cardinality === Cardinality.MANY_TO_ONE
+                        ? Cardinality.MANY_TO_ONE
+                        : Cardinality.NONE
+                    }
+                    optionList={fkCardinalities.map((value) => ({
+                      // The direction is spelled out: the FK edge runs from the
+                      // referencing (start) table to the referenced (end) one, so
+                      // "Many to one (child → parent)" is the normal foreign key.
+                      label:
+                        value === Cardinality.NONE
+                          ? t("multiplicity_none")
+                          : `${t(value)} (${startTable?.name} → ${endTable?.name})`,
+                      value,
+                    }))}
+                    onChange={changeCardinality}
+                  />
+                </>
+              )}
+              {classRelation && (
+                <>
+                  <div
+                    className={`text-xs font-semibold mb-1 ${showMultiplicity ? "mt-3" : ""}`}
+                  >
+                    Kind
+                  </div>
+                  <Select
+                    size="small"
+                    className="w-full"
+                    disabled={layout.readOnly}
+                    value={kind}
+                    onChange={(value) => changeKind(value)}
+                    optionList={[["fk", "Foreign key"], ...UML_KINDS].map(
+                      ([value, label]) => ({ value, label }),
+                    )}
+                  />
+                </>
+              )}
             </div>
           </div>,
           document.body,
@@ -531,11 +583,74 @@ const RelationshipPath = memo(function RelationshipPath({
   );
 });
 
+// A foreign-key edge runs from the referencing (child) table to the referenced
+// (parent) table. Only the child end needs a marker: the arrow already says
+// "points at exactly one row", so the child end shows the "many" side of
+// `many_to_one` (crow's foot, with a bar for 1..* or a circle for 0..*).
+const FK_MARKER_SIZE = 12;
+const FK_MARKER_SPREAD = 0.6;
+const FK_MARKER_GAP = 4;
+
+function fkChildEndIsMany(cardinality) {
+  // `one_to_many` and `many_to_one` describe the same physical FK from the two
+  // reading directions; the child side is the "many" end in both.
+  return (cardinality ?? Cardinality.ONE_TO_ONE) !== Cardinality.ONE_TO_ONE;
+}
+
 const UML_KINDS = [
   ["composition", "Composition"],
   ["aggregation", "Aggregation"],
   ["inheritance", "Inheritance"],
 ];
+
+/**
+ * Crow's-foot markers for a foreign-key edge, drawn at the referencing (child)
+ * end. The arrow at the other end already means "exactly one referenced row",
+ * so only the child end needs the many/optional notation:
+ * `|<` = 1..*, `o<` = 0..*, `|` = 1, `o` = 0..1.
+ */
+function ForeignKeyEndMarks({ end, many, optional, color }) {
+  const { x, y, angle } = end;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const backX = x - cos * FK_MARKER_SIZE;
+  const backY = y - sin * FK_MARKER_SIZE;
+  const spreadX = -sin * FK_MARKER_SIZE * FK_MARKER_SPREAD;
+  const spreadY = cos * FK_MARKER_SIZE * FK_MARKER_SPREAD;
+  const gateX = x - cos * (FK_MARKER_SIZE + FK_MARKER_GAP);
+  const gateY = y - sin * (FK_MARKER_SIZE + FK_MARKER_GAP);
+  const gateSpread = FK_MARKER_SIZE * 0.5;
+  const gateGapX = -sin * gateSpread;
+  const gateGapY = cos * gateSpread;
+
+  return (
+    <g
+      className="pointer-events-none"
+      stroke={color}
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      fill="none"
+    >
+      {many && (
+        <>
+          <line x1={backX} y1={backY} x2={x} y2={y} />
+          <line x1={backX} y1={backY} x2={x + spreadX} y2={y + spreadY} />
+          <line x1={backX} y1={backY} x2={x - spreadX} y2={y - spreadY} />
+        </>
+      )}
+      {optional ? (
+        <circle cx={gateX} cy={gateY} r={3.4} />
+      ) : (
+        <line
+          x1={gateX - gateGapX}
+          y1={gateY - gateGapY}
+          x2={gateX + gateGapX}
+          y2={gateY + gateGapY}
+        />
+      )}
+    </g>
+  );
+}
 
 function ClassRelationMarks({
   kind,

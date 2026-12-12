@@ -173,8 +173,14 @@ function refBlock(rel, tables) {
   const endTable = tables.find((table) => table.id === rel.endTableId);
   if (!startTable || !endTable) return null;
 
-  const symbol = cardinality(rel);
-  if (!symbol) return null;
+  // "No annotation" is a display choice, not an absent foreign key: fall back to
+  // the field's uniqueness so the ref is still exported (unique -> one to one,
+  // otherwise many to one).
+  const startFieldObjects = pairs.map((pair) =>
+    startTable.fields.find((f) => f.id === pair.startFieldId),
+  );
+  const symbol =
+    cardinality(rel) ?? (startFieldObjects.every((f) => f?.unique) ? "-" : ">");
 
   const pairs = getRelationshipFields(rel);
   const startFields = pairs.map(

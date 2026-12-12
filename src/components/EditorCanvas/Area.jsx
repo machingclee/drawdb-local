@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Button, SideSheet } from "@douyinfe/semi-ui";
-import { IconEdit, IconEyeClosed } from "@douyinfe/semi-icons";
-import { ObjectType, State } from "../../data/constants";
+import { IconEyeClosed } from "@douyinfe/semi-icons";
+import { Action, ObjectType, State } from "../../data/constants";
 import {
   useCanvas,
   useLayout,
@@ -10,6 +10,7 @@ import {
   useAreas,
   useAreaMembership,
   useSaveState,
+  useUndoRedo,
 } from "../../hooks";
 import { useTranslation } from "react-i18next";
 import { useHover } from "usehooks-ts";
@@ -46,16 +47,20 @@ export default memo(function Area({
   const { t } = useTranslation();
   const ref = useRef(null);
   const detachResizeRef = useRef(null);
+  const editingRef = useRef(false);
   const [resizing, setResizing] = useState(false);
   const [resizeDir, setResizeDir] = useState(null);
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
 
   const isHovered = useHover(ref);
   const { pointer } = useCanvas();
   const { layout } = useLayout();
   const { settings } = useSettings();
+  const { updateArea } = useAreas();
+  const { setUndoStack, setRedoStack } = useUndoRedo();
   const { toggleAreaHidden } = useAreaMembership();
-  const { selectedElement, setSelectedElement, bulkSelectedElements } =
-    useSelect();
+  const { selectedElement, bulkSelectedElements } = useSelect();
 
   useEffect(() => () => detachResizeRef.current?.(), []);
 
@@ -89,13 +94,38 @@ export default memo(function Area({
     };
   };
 
-  const edit = () => {
-    setSelectedElement((prev) => ({
+  const beginEditName = (e) => {
+    e.stopPropagation();
+    if (layout.readOnly) return;
+    editingRef.current = true;
+    setNameDraft(data.name ?? "");
+    setEditingName(true);
+  };
+
+  const cancelEditName = () => {
+    editingRef.current = false;
+    setEditingName(false);
+  };
+
+  const commitName = (value) => {
+    if (!editingRef.current) return;
+    editingRef.current = false;
+    setEditingName(false);
+    const name = value.trim();
+    if (!name || name === data.name) return;
+    setUndoStack((prev) => [
       ...prev,
-      element: ObjectType.AREA,
-      id: data.id,
-      open: true,
-    }));
+      {
+        action: Action.EDIT,
+        element: ObjectType.AREA,
+        aid: data.id,
+        undo: { name: data.name },
+        redo: { name },
+        message: t("edit_area", { areaName: name, extra: "[name]" }),
+      },
+    ]);
+    setRedoStack([]);
+    updateArea(data.id, { name });
   };
 
   const isSelected = useMemo(() => {
@@ -128,19 +158,45 @@ export default memo(function Area({
           <div
             className={`w-full h-full px-2 rounded cursor-move border-2 flex items-center gap-2 ${borderClass}`}
             style={{ backgroundColor: `${data.color}66` }}
-            onDoubleClick={edit}
+            onDoubleClick={beginEditName}
           >
-            <div className="text-color select-none overflow-hidden text-ellipsis whitespace-nowrap font-semibold">
-              {data.name}
-            </div>
-            <div className="text-color select-none whitespace-nowrap text-xs opacity-70 flex-1">
-              {t("area_table_count", { count: tableCount })}
-            </div>
+            {editingName ? (
+              <input
+                type="text"
+                autoFocus
+                value={nameDraft}
+                className="text-color min-w-0 flex-1 bg-transparent border-none outline-none font-semibold p-0 cursor-text"
+                onFocus={(e) => e.target.select()}
+                onPointerDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                onChange={(e) => setNameDraft(e.target.value)}
+                onBlur={(e) => commitName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commitName(e.currentTarget.value);
+                  } else if (e.key === "Escape") {
+                    cancelEditName();
+                  }
+                }}
+              />
+            ) : (
+              <>
+                <div className="text-color select-none overflow-hidden text-ellipsis whitespace-nowrap font-semibold">
+                  {data.name}
+                </div>
+                <div className="text-color select-none whitespace-nowrap text-xs opacity-70 flex-1">
+                  {t("area_table_count", { count: tableCount })}
+                </div>
+              </>
+            )}
             <Button
               size="small"
               type="tertiary"
               theme="borderless"
               icon={<IconEyeClosed size="small" />}
+              onPointerDown={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
               onClick={() => toggleAreaHidden(data)}
               disabled={layout.readOnly}
             />
@@ -166,24 +222,37 @@ export default memo(function Area({
             backgroundColor: `${data.color}66`,
             cursor: resizing ? areaResizeCursor(resizeDir) : undefined,
           }}
-          onDoubleClick={edit}
+          onDoubleClick={beginEditName}
         >
           <div className="flex justify-between gap-1 w-full">
-            <div
-              className="text-color select-none overflow-hidden text-ellipsis font-semibold"
-              style={{ fontSize: "2em", lineHeight: 1.2 }}
-            >
-              {data.name}
-            </div>
-            {isHovered && (
-              <Button
-                size="small"
-                type="tertiary"
-                aria-label={t("edit")}
-                title={t("edit")}
-                icon={<IconEdit size="small" />}
-                onClick={edit}
+            {editingName ? (
+              <input
+                type="text"
+                autoFocus
+                value={nameDraft}
+                className="text-color w-full min-w-0 bg-transparent border-none outline-none font-semibold p-0 cursor-text"
+                style={{ fontSize: "2em", lineHeight: 1.2 }}
+                onFocus={(e) => e.target.select()}
+                onPointerDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                onChange={(e) => setNameDraft(e.target.value)}
+                onBlur={(e) => commitName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commitName(e.currentTarget.value);
+                  } else if (e.key === "Escape") {
+                    cancelEditName();
+                  }
+                }}
               />
+            ) : (
+              <div
+                className="text-color select-none overflow-hidden text-ellipsis font-semibold"
+                style={{ fontSize: "2em", lineHeight: 1.2 }}
+              >
+                {data.name}
+              </div>
             )}
           </div>
         </div>

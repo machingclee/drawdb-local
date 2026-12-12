@@ -7,7 +7,6 @@ import {
   tableFieldFontSize,
   tableHeaderTint,
   tableTitleFontSize,
-  tableColorStripHeight,
   classRelationshipKinds,
   relationshipKindLabels,
 } from "../../data/constants";
@@ -24,8 +23,7 @@ import { UndoRedoActionsContext } from "../../context/UndoRedoContext";
 import { SelectActionsContext } from "../../context/SelectContext";
 import { useTranslation } from "react-i18next";
 import {
-  getCommentHeight,
-  getFieldOffsetY,
+  getFieldCenterOffsetY,
   getFieldTextHeight,
   getTableHeight,
   getTableTitleHeight,
@@ -504,6 +502,7 @@ export default memo(function Table({
               </div>
               <div
                 ref={noteButtonRef}
+                data-note-trigger=""
                 role="button"
                 tabIndex={0}
                 aria-label={t("table_note")}
@@ -727,6 +726,7 @@ export default memo(function Table({
           table={tableData}
           field={openField}
           anchorRef={fieldNoteAnchorRef}
+          cardRef={tableCardRef}
           pinToCard={false}
           onClose={() => setOpenFieldNoteId(null)}
         />
@@ -859,23 +859,12 @@ export default memo(function Table({
                   handleGripField();
                   const fieldY =
                     tableData.y +
-                    getFieldOffsetY(
-                      visibleFields,
+                    getFieldCenterOffsetY(
+                      tableData,
                       index,
-                      width,
                       settings.showComments,
-                    ) +
-                    getTableTitleHeight(tableData.name, width) +
-                    tableColorStripHeight +
-                    getCommentHeight(
-                      tableData.comment,
-                      width,
-                      settings.showComments,
-                    ) +
-                    getFieldTextHeight(fieldData.name, width, {
-                      primary: fieldData.primary,
-                    }) /
-                      2;
+                      visibleFields,
+                    );
                   setLinkingLine((prev) => ({
                     ...prev,
                     startFieldId: fieldData.id,
@@ -909,6 +898,7 @@ export default memo(function Table({
                     fieldNoteAnchorRef.current = node;
                   }
                 }}
+                data-note-trigger=""
                 role="button"
                 tabIndex={0}
                 aria-label={t("table_note")}
