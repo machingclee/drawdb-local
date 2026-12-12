@@ -112,7 +112,7 @@ never ids.
 | `from`        | **yes**  | Table and row that holds the foreign key.                                |
 | `to`          | **yes**  | Referenced table and row. The arrowhead lands here.                      |
 | `pairs`       | no       | Additional column pairs for a composite foreign key.                     |
-| `cardinality` | no       | `many_to_one` (default), `one_to_many`, `one_to_one`.                    |
+| `cardinality` | no       | `many_to_one` (default) or `none`. See below.                            |
 | `onDelete`    | no       | `No action` (default), `Restrict`, `Cascade`, `Set null`, `Set default`. |
 | `onUpdate`    | no       | Same values as `onDelete`.                                               |
 | `name`        | no       | Constraint name; generated from the endpoints otherwise.                 |
@@ -139,6 +139,19 @@ A self-reference is allowed when `from.row` and `to.row` differ, for example
 
 Many-to-many associations are not drawn as one line. Model the join table
 explicitly and emit two many-to-one associations.
+
+The editor stores two foreign-key cardinalities. The line runs from the
+referencing table to the referenced table.
+
+| Value         | Picture                                                                      | When import sets it                                                                                                                   |
+| ------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `many_to_one` | Crow's foot on the referencing table. Default when `cardinality` is omitted. | The referencing columns are not uniquely constrained.                                                                                 |
+| `none`        | Plain arrow.                                                                 | The referencing column is unique, the foreign key is the whole primary key, or those columns are a unique constraint or unique index. |
+
+`one_to_one` is accepted and stored as `none`. `one_to_many` is accepted and
+stored as `many_to_one`. Export does not read this field: uniqueness stays on
+the column. Class relations still store `cardinality: "one_to_one"`; that
+placeholder is not folded.
 
 ### Class relations
 

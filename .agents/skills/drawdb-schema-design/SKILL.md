@@ -34,12 +34,12 @@ note instead of silently adding columns.
 
 Infer associations from ownership and lookup language:
 
-| The user says                             | Emit                                                                         |
-| ----------------------------------------- | ---------------------------------------------------------------------------- |
-| "orders belong to a customer"             | `orders.customer_id -> customers.id`, many-to-one                            |
-| "an order has many items"                 | `order_items.order_id -> orders.id`, many-to-one                             |
-| "one-to-one" / "each X has exactly one Y" | `one_to_one`                                                                 |
-| "many-to-many"                            | two many-to-one associations through a join table; do not draw a direct line |
+| The user says                             | Emit                                                                           |
+| ----------------------------------------- | ------------------------------------------------------------------------------ |
+| "orders belong to a customer"             | `orders.customer_id -> customers.id`, `many_to_one`                            |
+| "an order has many items"                 | `order_items.order_id -> orders.id`, `many_to_one`                             |
+| "one-to-one" / "each X has exactly one Y" | `none`, and mark the referencing column `unique`                               |
+| "many-to-many"                            | two `many_to_one` associations through a join table; do not draw a direct line |
 
 Use a class relation only when the user describes a UML whole/part or is-a
 relationship, not for every foreign key.

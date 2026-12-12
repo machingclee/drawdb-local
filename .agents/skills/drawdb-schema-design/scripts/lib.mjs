@@ -14,9 +14,56 @@ export const AREA_PADDING_BOTTOM = 32;
 export const BLOCK_GAP = 180;
 
 const MULTIPLICITIES = ["", "0..1", "1", "0..*", "1..*"];
-const CARDINALITIES = ["one_to_one", "one_to_many", "many_to_one"];
+// The editor offers two foreign-key values. `one_to_one` and `one_to_many` are
+// older spellings: a plain arrow is `none`, and the crow's foot is `many_to_one`
+// because the edge always runs from the referencing table to the referenced one.
+const FK_CARDINALITY_FOLDS = {
+  none: "none",
+  one_to_one: "none",
+  one_to_many: "many_to_one",
+  many_to_one: "many_to_one",
+};
 const CONSTRAINTS = ["No action", "Restrict", "Cascade", "Set null", "Set default"];
 const CLASS_KINDS = ["composition", "aggregation", "inheritance"];
+
+/** Folds a foreign-key cardinality into `none` or `many_to_one`. */
+export function normalizeFkCardinality(value, fallback = "many_to_one") {
+  if (value == null || value === "") return fallback;
+  return FK_CARDINALITY_FOLDS[String(value)] ?? null;
+}
+
+function sameColumnSet(fields, names) {
+  if (!Array.isArray(fields) || fields.length !== names.length) return false;
+  const wanted = new Set(names);
+  if (wanted.size !== names.length) return false;
+  return fields.every((field) => wanted.has(field));
+}
+
+/**
+ * Diagram cardinality for a foreign key. A uniquely constrained referencing key
+ * is a plain arrow (`none`); every other foreign key gets the crow's foot
+ * (`many_to_one`). Class relations do not use this.
+ */
+export function fkCardinalityFor(table, columnNames) {
+  const names = (columnNames ?? []).map((name) => String(name)).filter(Boolean);
+  if (!names.length) return "many_to_one";
+  const columns = table?.rows ?? table?.fields ?? [];
+  if (names.length === 1) {
+    const column = columns.find((row) => row?.name === names[0]);
+    if (column?.unique) return "none";
+  }
+  const primary = columns.filter((row) => row?.primary).map((row) => row.name);
+  if (sameColumnSet(primary, names)) return "none";
+  const uniqueConstraints = table?.uniqueConstraints ?? [];
+  if (uniqueConstraints.some((constraint) => sameColumnSet(constraint?.fields, names))) {
+    return "none";
+  }
+  const indices = table?.indices ?? [];
+  if (indices.some((index) => index?.unique && sameColumnSet(index.fields, names))) {
+    return "none";
+  }
+  return "many_to_one";
+}
 
 export function slug(value, fallback = "item") {
   const text = String(value ?? "")
@@ -212,9 +259,19 @@ export function normalizeSpec(raw) {
 
     const fromRow = pairs[0]?.fromRow;
     const toRow = pairs[0]?.toRow;
-    const cardinality = String(association.cardinality ?? "many_to_one");
-    if (!CARDINALITIES.includes(cardinality)) {
-      problems.push(`associations[${index}].cardinality "${cardinality}" must be one_to_one, one_to_many or many_to_one`);
+    const rawCardinality =
+      association.cardinality == null || association.cardinality === ""
+        ? null
+        : String(association.cardinality);
+    const cardinality = normalizeFkCardinality(rawCardinality, "many_to_one");
+    if (!cardinality) {
+      problems.push(
+        `associations[${index}].cardinality "${rawCardinality}" must be none or many_to_one`,
+      );
+    } else if (rawCardinality && rawCardinality !== cardinality) {
+      warnings.push(
+        `associations[${index}].cardinality "${rawCardinality}" is stored as "${cardinality}"`,
+      );
     }
     for (const key of ["onDelete", "onUpdate"]) {
       const value = String(association[key] ?? "No action");

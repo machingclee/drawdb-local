@@ -1,6 +1,7 @@
 // Converts the editor's imported SQL diagram objects into the compact spec
 // used by the layout engine.
 import path from "node:path";
+import { fkCardinalityFor } from "./lib.mjs";
 
 export function nameFromSqlFile(file) {
   const stem = path
@@ -86,7 +87,7 @@ export function sqlDiagramToSpec(diagram, { name, database, comments = true }) {
       to: { table: toTable.name, row: pairs[0].to },
       pairs,
       name: relationship.name,
-      cardinality: relationship.cardinality ?? "many_to_one",
+      cardinality: fkCardinalityFor(fromTable, pairs.map((pair) => pair.from)),
       onDelete: relationship.deleteConstraint ?? "No action",
       onUpdate: relationship.updateConstraint ?? "No action",
     });
