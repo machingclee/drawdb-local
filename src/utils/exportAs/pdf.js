@@ -1,5 +1,6 @@
 import jsPDF from "jspdf";
 import {
+  Cardinality,
   classRelationshipLabelColor,
   defaultAreaColor,
   defaultNoteTheme,
@@ -250,6 +251,56 @@ function drawPolygon(doc, points, style) {
   doc.lines(deltas, points[0][0], points[0][1], [1, 1], style, true);
 }
 
+const FK_MARKER_SIZE = 12;
+const FK_MARKER_SPREAD = 0.6;
+const FK_MARKER_GAP = 4;
+
+function fkChildEndIsMany(cardinality) {
+  return (cardinality ?? Cardinality.ONE_TO_ONE) !== Cardinality.ONE_TO_ONE;
+}
+
+function drawForeignKeyEndMarks(
+  doc,
+  { x, y, angle },
+  many,
+  optional,
+  colorRgb,
+) {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const backX = x - cos * FK_MARKER_SIZE;
+  const backY = y - sin * FK_MARKER_SIZE;
+  const spreadX = -sin * FK_MARKER_SIZE * FK_MARKER_SPREAD;
+  const spreadY = cos * FK_MARKER_SIZE * FK_MARKER_SPREAD;
+  const gateX = x - cos * (FK_MARKER_SIZE + FK_MARKER_GAP);
+  const gateY = y - sin * (FK_MARKER_SIZE + FK_MARKER_GAP);
+  const gateSpread = FK_MARKER_SIZE * 0.5;
+  const gateGapX = -sin * gateSpread;
+  const gateGapY = cos * gateSpread;
+
+  doc.setDrawColor(...colorRgb);
+  doc.setLineWidth(1.6);
+  doc.setLineCap("round");
+
+  if (many) {
+    doc.line(backX, backY, x, y);
+    doc.line(backX, backY, x + spreadX, y + spreadY);
+    doc.line(backX, backY, x - spreadX, y - spreadY);
+  }
+
+  if (optional) {
+    doc.setFillColor(255, 255, 255);
+    doc.circle(gateX, gateY, 3.4, "FD");
+  } else {
+    doc.line(
+      gateX - gateGapX,
+      gateY - gateGapY,
+      gateX + gateGapX,
+      gateY + gateGapY,
+    );
+  }
+}
+
 function drawDirectionArrow(doc, { x, y, angle }, colorRgb, size = 15) {
   const backX = x - size * Math.cos(angle);
   const backY = y - size * Math.sin(angle);
@@ -489,11 +540,18 @@ function prepareRelationships({
       }
     }
 
+    const fkChildFieldId = rel.startFieldId ?? rel.fields?.[0]?.startFieldId;
+    const fkChildField = startTable?.fields?.find(
+      (field) => field.id === fkChildFieldId,
+    );
+    const fkChildOptional = fkChildField ? !fkChildField.notNull : false;
+
     prepared.push({
       rel,
       kind,
       classRelation,
       showMultiplicity,
+      fkChildOptional,
       subpaths,
       arrow,
       ends,
@@ -656,6 +714,7 @@ function drawRelationship(doc, item, ox, oy) {
     kind,
     classRelation,
     showMultiplicity,
+    fkChildOptional,
     subpaths,
     arrow,
     ends,
@@ -705,6 +764,19 @@ function drawRelationship(doc, item, ox, oy) {
         { x: arrow.x + ox, y: arrow.y + oy, angle: arrow.angle },
         relationRgb,
       );
+      if (ends && rel.cardinality && rel.cardinality !== Cardinality.NONE) {
+        drawForeignKeyEndMarks(
+          doc,
+          {
+            x: ends.start.x + ox,
+            y: ends.start.y + oy,
+            angle: ends.start.angle,
+          },
+          fkChildEndIsMany(rel.cardinality),
+          fkChildOptional,
+          relationRgb,
+        );
+      }
     }
   } else if (ends) {
     const endPos = {

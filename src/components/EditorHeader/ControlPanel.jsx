@@ -26,7 +26,7 @@ import {
   Typography,
   Modal as SemiModal,
 } from "@douyinfe/semi-ui";
-import { toPng, toJpeg, toSvg } from "html-to-image";
+import { toPng } from "html-to-image";
 import {
   jsonToMySQL,
   jsonToPostgreSQL,
@@ -85,12 +85,9 @@ import Modal from "./Modal/Modal";
 import { useTranslation } from "react-i18next";
 import { exportSQL } from "../../utils/exportSQL";
 import { databases } from "../../data/databases";
-import { jsonToMermaid } from "../../utils/exportAs/mermaid";
 import { isRtl } from "../../i18n/utils/rtl";
-import { jsonToDocumentation } from "../../utils/exportAs/documentation";
 import { IdContext } from "../Workspace";
 import { socials } from "../../data/socials";
-import { toDBML } from "../../utils/exportAs/dbml";
 import { applyDiagramPlan } from "../../utils/dbml/applyPlan";
 import { diffDiagram } from "../../utils/dbml/diff";
 import { exportSavedData } from "../../utils/exportSavedData";
@@ -1701,181 +1698,30 @@ export default function ControlPanel({
           }));
         },
       },
-      export_as: {
-        children: [
-          {
-            name: "PNG",
-            function: () => {
-              toPng(document.getElementById("canvas"), {
-                pixelRatio: pngExportPixelRatio,
-              })
-                .then(function (dataUrl) {
-                  setExportData((prev) => ({
-                    ...prev,
-                    data: dataUrl,
-                    extension: "png",
-                  }));
-                })
-                .catch(function (err) {
-                  console.error(err);
-                  setModal(MODAL.NONE);
-                  notifyExportError(err, t("oops_smth_went_wrong"));
-                });
-              openExportModal(MODAL.IMG);
-            },
-          },
-          {
-            name: "JPEG",
-            function: () => {
-              toJpeg(document.getElementById("canvas"), { quality: 0.95 })
-                .then(function (dataUrl) {
-                  setExportData((prev) => ({
-                    ...prev,
-                    data: dataUrl,
-                    extension: "jpeg",
-                  }));
-                })
-                .catch(function (err) {
-                  console.error(err);
-                  setModal(MODAL.NONE);
-                  notifyExportError(err, t("oops_smth_went_wrong"));
-                });
-              openExportModal(MODAL.IMG);
-            },
-          },
-          {
-            name: "SVG",
-            function: () => {
-              const filter = (node) => node.tagName !== "i";
-              toSvg(document.getElementById("canvas"), { filter: filter })
-                .then(function (dataUrl) {
-                  setExportData((prev) => ({
-                    ...prev,
-                    data: dataUrl,
-                    extension: "svg",
-                  }));
-                })
-                .catch(function (err) {
-                  console.error(err);
-                  setModal(MODAL.NONE);
-                  notifyExportError(err, t("oops_smth_went_wrong"));
-                });
-              openExportModal(MODAL.IMG);
-            },
-          },
-          {
-            name: "JSON",
-            function: () => {
-              openExportModal(MODAL.CODE);
-              const result = JSON.stringify(
-                {
-                  tables: tables,
-                  relationships: relationships,
-                  notes: notes,
-                  subjectAreas: areas,
-                  views: views,
-                  database: database,
-                  ...(databases[database].hasTypes && { types: types }),
-                  ...(databases[database].hasEnums && { enums: enums }),
-                  ...(sqlHeader && { sqlHeader: sqlHeader }),
-                  title: title,
-                },
-                null,
-                2,
-              );
-              setExportData((prev) => ({
-                ...prev,
-                data: result,
-                extension: "json",
-              }));
-            },
-          },
-          {
-            name: "DBML",
-            function: () => {
-              openExportModal(MODAL.CODE);
-              const result = toDBML({
-                tables,
-                relationships,
-                enums,
-                database,
-              });
-              setExportData((prev) => ({
-                ...prev,
-                data: result,
-                extension: "dbml",
-              }));
-            },
-          },
-          {
-            name: "PDF",
-            function: async () => {
-              const filename = formatExportFilename(title);
-              try {
-                const pdfBuffer = exportDiagramToPdf({
-                  tables,
-                  relationships,
-                  notes,
-                  areas,
-                  views,
-                  showComments: settings.showComments,
-                  title,
-                });
-                const result = await exportBinaryFile(
-                  pdfBuffer,
-                  `${filename}.pdf`,
-                  "application/pdf",
-                );
-                notifyExportSuccess(result);
-              } catch (err) {
-                console.error(err);
-                notifyExportError(err, t("oops_smth_went_wrong"));
-              }
-            },
-          },
-          {
-            name: "Mermaid",
-            function: () => {
-              openExportModal(MODAL.CODE);
-              const result = jsonToMermaid({
-                tables: tables,
-                relationships: relationships,
-                notes: notes,
-                subjectAreas: areas,
-                database: database,
-                title: title,
-              });
-              setExportData((prev) => ({
-                ...prev,
-                data: result,
-                extension: "md",
-              }));
-            },
-          },
-          {
-            name: "Markdown",
-            function: () => {
-              openExportModal(MODAL.CODE);
-              const result = jsonToDocumentation({
-                tables: tables,
-                relationships: relationships,
-                notes: notes,
-                subjectAreas: areas,
-                views: views,
-                database: database,
-                title: title,
-                ...(databases[database].hasTypes && { types: types }),
-                ...(databases[database].hasEnums && { enums: enums }),
-              });
-              setExportData((prev) => ({
-                ...prev,
-                data: result,
-                extension: "md",
-              }));
-            },
-          },
-        ],
-        function: () => {},
+      export_pdf: {
+        function: async () => {
+          const filename = formatExportFilename(title);
+          try {
+            const pdfBuffer = exportDiagramToPdf({
+              tables,
+              relationships,
+              notes,
+              areas,
+              views,
+              showComments: settings.showComments,
+              title,
+            });
+            const result = await exportBinaryFile(
+              pdfBuffer,
+              `${filename}.pdf`,
+              "application/pdf",
+            );
+            notifyExportSuccess(result);
+          } catch (err) {
+            console.error(err);
+            notifyExportError(err, t("oops_smth_went_wrong"));
+          }
+        },
       },
       exit: {
         function: () => {

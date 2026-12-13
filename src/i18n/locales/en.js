@@ -30,6 +30,7 @@ const en = {
     import_diagram: "Import diagram",
     import_from_source: "Import from SQL",
     export_as: "Export as",
+    export_pdf: "Export PDF",
     export_source: "Export SQL",
     models: "Models",
     exit: "Exit",
